@@ -3,12 +3,13 @@
 형식은 cms(api/views.py sso_createsite / sso_wealthreach)와 같다 — 수신측을 고치지 않기 위해
 iss="cms.hankyeul.com", sub=str(직원 id), aud, HS256, 120초, jti 를 그대로 유지한다.
 """
+import re
 import time
 import uuid
 from pathlib import Path
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -20,6 +21,9 @@ from app.services import staff_auth
 router = APIRouter(prefix="/sso", tags=["managed-sso"])
 
 SSO_ISSUER = "cms.hankyeul.com"
+
+# 수신측이 만든 브라우저 묶음 값 — 티켓 클레임 `state` 에 그대로 넣는다(login CSRF 방지, crawling 제안 102 ①)
+SSO_STATE_RE = re.compile(r"^[A-Za-z0-9_-]{32,64}$")
 
 RELYING_PARTIES = {
     "createsite": {
@@ -66,12 +70,15 @@ def _read_secret(path: str) -> str:
 def issue_sso_ticket(
     rp: str,
     request: Request,
+    state: str | None = Query(None),
     staff: CustomAuthUser = Depends(get_current_staff),
     db: Session = Depends(get_db),
 ):
     conf = RELYING_PARTIES.get(rp)
     if conf is None:
         raise HTTPException(status_code=404, detail="알 수 없는 SSO 대상입니다.")
+    if state is not None and not SSO_STATE_RE.fullmatch(state):
+        raise HTTPException(status_code=400, detail="SSO state 형식이 올바르지 않습니다.")
 
     secret = _read_secret(conf["secret_file"]())
     if not secret:
@@ -97,6 +104,8 @@ def issue_sso_ticket(
                 detail=f"{conf.get('label', rp)} 로그인은 2단계 인증을 통과한 로그인에서만 사용할 수 있습니다.",
             )
         payload["amr"] = ["pwd", "otp", "mfa"]
+    if state is not None:
+        payload["state"] = state
 
     now = int(time.time())
     jti = uuid.uuid4().hex

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { ExternalLink, Loader2 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { PageTransition } from "@/components/layout/page-transition";
@@ -20,6 +20,8 @@ type ApiError = { response?: { status?: number; data?: { detail?: string } } };
 // SSO 티켓을 받아 수신측 콜백(#ticket=...)으로 이동한다. 티켓은 120초짜리 1회용.
 export default function StaffSsoPage() {
   const { rp } = useParams<{ rp: string }>();
+  // 수신측이 보낸 state — 로그인·2단계 인증을 거쳐도 next 에 쿼리째 남아 돌아온다
+  const state = useSearchParams().get("state");
   const setPageTitle = useNavigationStore((state) => state.setPageTitle);
   const [error, setError] = useState("");
   const started = useRef(false);
@@ -29,10 +31,10 @@ export default function StaffSsoPage() {
     if (started.current) return;
     started.current = true;
     staffApi
-      .post<{ redirect_url: string }>(`/managed/sso/${rp}`)
+      .post<{ redirect_url: string }>(`/managed/sso/${rp}`, null, { params: state !== null ? { state } : undefined })
       .then((res) => window.location.replace(res.data.redirect_url))
       .catch((err: ApiError) => setError(err.response?.data?.detail || "SSO 이동에 실패했습니다."));
-  }, [rp, setPageTitle]);
+  }, [rp, state, setPageTitle]);
 
   return (
     <PageTransition>
