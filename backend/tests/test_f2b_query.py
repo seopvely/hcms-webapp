@@ -77,8 +77,10 @@ class ApplyFiltersTest(unittest.TestCase):
 
 class LabelsTest(unittest.TestCase):
     def test_all_reasons_labeled(self):
-        self.assertEqual(len(q.REASON_LABELS), 15)
+        self.assertEqual(len(q.REASON_LABELS), 16)
         self.assertEqual(q.REASON_LABELS["repeat_offender"], "반복 차단(재범)")
+        self.assertEqual(q.REASON_LABELS["manual"], "수동 영구 차단")
+        self.assertIn("manual-permanent", q.JAILS)
         self.assertEqual(list(q.REASON_LABELS)[-1], "unknown")
 
     def test_recidive_jail_allowed(self):

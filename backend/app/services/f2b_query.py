@@ -24,9 +24,10 @@ REASON_LABELS = {
     "imap_auth_fail": "IMAP 인증실패",
     "ssh_bruteforce": "SSH 무차별대입",
     "repeat_offender": "반복 차단(재범)",
+    "manual": "수동 영구 차단",  # manual-permanent jail(JOB-2026-11-07-006)
     "unknown": "미상",
 }
-JAILS = ["nginx-404", "nginx-flood", "nginx-malicious", "nginx-botsearch", "postfix-auth", "postfix-auth-slow", "dovecot", "sshd", "recidive"]
+JAILS = ["nginx-404", "nginx-flood", "nginx-malicious", "nginx-botsearch", "postfix-auth", "postfix-auth-slow", "dovecot", "sshd", "recidive", "manual-permanent"]
 MAX_DAYS = 92
 
 
