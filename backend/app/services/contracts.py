@@ -24,7 +24,7 @@ from app.db.locks import hold_lock
 from app.db.session import SessionLocal
 
 STATUS_LABELS = {"1": "작성중", "2": "검토대기", "3": "발송", "4": "서명완료(갑)", "5": "취소", "6": "쌍방서명완료"}
-TOKEN_TTL = timedelta(hours=24)
+TOKEN_TTL = timedelta(days=14)
 BODY_FIELDS = (
     "contract_number", "contract_title", "project_type", "party_a_name", "party_a_ceo", "party_a_business_number",
     "party_a_address", "party_a_email", "party_b_name", "party_b_ceo", "party_b_business_number", "party_b_address",

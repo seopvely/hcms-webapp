@@ -154,7 +154,7 @@ function SendContractDialog({ mode, recipients, defaultEmail, onClose, onSend }:
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="rounded-2xl sm:max-w-md">
         <DialogHeader><DialogTitle>{mode === "send" ? "계약서 고객 발송" : "계약서 재발송"}</DialogTitle></DialogHeader>
-        <p className="text-sm text-muted-foreground">{mode === "send" ? "고객이 로그인 없이 열람·서명할 수 있는 링크(24시간)를 보냅니다." : "같은 링크의 유효기간을 24시간 연장해 다시 보냅니다."}</p>
+        <p className="text-sm text-muted-foreground">{mode === "send" ? "고객이 로그인 없이 열람·서명할 수 있는 링크(2주간 유효)를 보냅니다." : "같은 링크의 유효기간을 2주로 다시 늘려 다시 보냅니다."}</p>
         {recipients.length > 0 && (
           <select className={selectClass} value={email} onChange={(e) => setEmail(e.target.value)}>
             {recipients.map((r) => <option key={r.seq} value={r.email}>{r.name} ({r.email})</option>)}

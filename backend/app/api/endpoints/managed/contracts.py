@@ -1,7 +1,7 @@
 """직원 계약서 API (/api/managed/contracts).
 
 상태(varchar): 1 작성중 / 2 검토대기 / 3 발송 / 4 서명완료(갑) / 5 취소 / 6 쌍방서명완료. 상태 머신:
-- 수정은 1·2, 발송은 1·2(토큰 재발급), 재발송은 3(토큰 유지·24시간 연장), 을 서명은 4 에서 1회.
+- 수정은 1·2, 발송은 1·2(토큰 재발급), 재발송은 3(토큰 유지·2주 연장), 을 서명은 4 에서 1회.
 - 수동 변경: 1↔2, 1~4 → 5(취소). 서명된(4·6) 계약서는 삭제 불가. 6 의 취소는 계약 철회(전환 회수)로만.
 - 견적 기반으로 만들 때 company 를 견적 업체로 채운다(cms 는 비워 고객 링크가 안 나갔다).
 """
@@ -316,7 +316,7 @@ def send_contract(seq: int, body: SendBody, request: Request, background: Backgr
 @router.post("/{seq}/resend", dependencies=[WRITE])
 def resend_contract(seq: int, body: SendBody, request: Request, background: BackgroundTasks,
                     staff: CustomAuthUser = Depends(get_current_staff), db: Session = Depends(get_db)):
-    """재발송 — 토큰은 유지하고 유효 24시간을 새로 연다(cms 와 같음)."""
+    """재발송 — 토큰은 유지하고 유효 2주를 새로 연다(cms 와 같음)."""
     c = _get(db, seq, lock=True)
     if svc.status_of(c) != "3" or not c.customer_signature_token:
         raise HTTPException(status_code=400, detail="발송 상태(서명 전) 계약서만 재발송할 수 있습니다.")

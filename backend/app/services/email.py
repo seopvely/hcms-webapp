@@ -282,7 +282,7 @@ def send_customer_invite(to_email, customer_name, company_name, login_id, token)
 
 def send_estimate_to_customer_mail(to_email, estimate_id, title, number, total, tax, validity, token,
                                    manager_name, manager_email):
-    """견적서 고객 발송 — PDF·승인·수정요청·거절 4개 링크(hcms /estimate-auth, 토큰 24시간)."""
+    """견적서 고객 발송 — PDF·승인·수정요청·거절 4개 링크(hcms /estimate-auth, 토큰 2주)."""
     esc = html.escape
     base = f"{settings.PUBLIC_BASE_URL}/estimate-auth?token={token}&estimate_id={estimate_id}"
     buttons = "".join(
@@ -298,7 +298,7 @@ def send_estimate_to_customer_mail(to_email, estimate_id, title, number, total, 
          ("담당자", esc(f"{manager_name or ''} {manager_email or ''}".strip() or "-"))],
         f"{base}&action=pdf", "견적서 확인하기",
     ).replace("</table>", f"</table><div style='text-align:center;padding:12px'>{buttons}</div>"
-              "<p style='text-align:center;color:#999;font-size:12px'>링크는 24시간 동안 유효합니다.</p>", 1)
+              "<p style='text-align:center;color:#999;font-size:12px'>링크는 발송일로부터 2주간 유효합니다.</p>", 1)
     send_email_async([to_email], f"[견적서] {title} - {number}", body)
 
 
@@ -318,11 +318,11 @@ def notify_manager_estimate_action(to_email, estimate_id, title, number, action,
 
 
 def send_contract_mail(to_email, title, number, token):
-    """계약서 고객 발송 — hcms 공개 서명 페이지 링크(토큰은 # 뒤에 실어 서버 로그·Referer 에 남지 않게, 24시간)."""
+    """계약서 고객 발송 — hcms 공개 서명 페이지 링크(토큰은 # 뒤에 실어 서버 로그·Referer 에 남지 않게, 2주)."""
     esc = html.escape
     send_email_async([to_email], f"[계약서] {title} - {number}", _build_html(
         "한결랩 계약서를 보내드립니다",
-        [("계약명", esc(title or "")), ("계약번호", esc(number or "")), ("링크 유효기간", "24시간")],
+        [("계약명", esc(title or "")), ("계약번호", esc(number or "")), ("링크 유효기간", "발송일로부터 2주")],
         f"{settings.PUBLIC_BASE_URL}/contract-sign#token={token}", "계약서 확인 및 서명",
     ))
 

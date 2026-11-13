@@ -30,6 +30,11 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/estimates", tags=["estimates"])
 
+# 고객 발송 견적 링크(PDF·승인·수정요청·거절) 유효기간 — approval_token_created_at 기준
+ESTIMATE_LINK_TTL = timedelta(days=14)
+
+from app.services.contracts import TOKEN_TTL as CONTRACT_TOKEN_TTL  # 계약서 링크 유효기간(2주) — 한 곳에서 관리
+
 ESTIMATE_STATUS_LABELS = {
 	1: "작성중",
 	2: "제출",
@@ -310,7 +315,7 @@ def verify_estimate_token(
 	if not approval_token or not hmac.compare_digest(str(approval_token), token):
 		raise HTTPException(status_code=401, detail="유효하지 않은 링크입니다.")
 
-	# 3. 24시간 만료 체크 (발급 시각이 없으면 만료로 처리 — 외부에서 심은 토큰 차단)
+	# 3. 2주 만료 체크 (발급 시각이 없으면 만료로 처리 — 외부에서 심은 토큰 차단)
 	token_created = getattr(estimate, 'approval_token_created_at', None)
 	if not token_created:
 		raise HTTPException(status_code=401, detail="링크가 만료되었습니다.")
@@ -319,8 +324,8 @@ def verify_estimate_token(
 		now = datetime.now()
 		if token_created.tzinfo is not None:
 			token_created = token_created.astimezone().replace(tzinfo=None)
-		if (now - token_created) > timedelta(hours=24):
-			raise HTTPException(status_code=401, detail="링크가 만료되었습니다. (24시간 초과)")
+		if (now - token_created) > ESTIMATE_LINK_TTL:
+			raise HTTPException(status_code=401, detail="링크가 만료되었습니다. (발송 후 2주 초과)")
 
 	# 4. 회사 정보로 매니저 찾기
 	company = estimate.company
@@ -369,7 +374,7 @@ def verify_contract_token(
 	if not contract.customer_signature_token or not hmac.compare_digest(str(contract.customer_signature_token), token):
 		raise HTTPException(status_code=401, detail="유효하지 않은 링크입니다.")
 
-	# 3. 24시간 만료 체크 (발송 시각이 없으면 만료로 처리)
+	# 3. 2주 만료 체크 (발송 시각이 없으면 만료로 처리)
 	if not contract.sent_at:
 		raise HTTPException(status_code=401, detail="링크가 만료되었습니다.")
 	if contract.sent_at:
@@ -377,8 +382,8 @@ def verify_contract_token(
 		sent_at = contract.sent_at
 		if sent_at.tzinfo is not None:
 			sent_at = sent_at.astimezone().replace(tzinfo=None)
-		if (now - sent_at) > timedelta(hours=24):
-			raise HTTPException(status_code=401, detail="링크가 만료되었습니다. (24시간 초과)")
+		if (now - sent_at) > CONTRACT_TOKEN_TTL:
+			raise HTTPException(status_code=401, detail="링크가 만료되었습니다. (발송 후 2주 초과)")
 
 	# 4. 회사 정보로 매니저 찾기
 	company = contract.company
@@ -659,12 +664,12 @@ def download_contract_pdf(
 
 
 def _check_approval_token(estimate: Estimate, token: str) -> None:
-	"""승인 토큰 검증(cms process_estimate_approval 과 같은 조건): 토큰 일치·발급 24시간·견적 유효기간."""
+	"""승인 토큰 검증(cms process_estimate_approval 과 같은 조건): 토큰 일치·발급 2주·견적 유효기간."""
 	if not estimate.approval_token or not hmac.compare_digest(str(estimate.approval_token), token or ""):
 		raise HTTPException(status_code=400, detail="유효하지 않은 승인 링크입니다.")
 	created = estimate.approval_token_created_at
-	if not created or datetime.now() - created > timedelta(hours=24):
-		raise HTTPException(status_code=400, detail="승인 링크가 만료되었습니다. (24시간 초과)")
+	if not created or datetime.now() - created > ESTIMATE_LINK_TTL:
+		raise HTTPException(status_code=400, detail="승인 링크가 만료되었습니다. (발송 후 2주 초과)")
 	if estimate.validity_period and estimate.validity_period < datetime.now():
 		raise HTTPException(status_code=400, detail="견적 유효기간이 지났습니다. 담당자에게 문의해 주세요.")
 

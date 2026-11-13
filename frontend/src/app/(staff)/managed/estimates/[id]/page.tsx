@@ -267,7 +267,7 @@ function SendDialog({ detail, onClose }: { detail: EstimateDetail; onClose: () =
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="rounded-2xl sm:max-w-md">
         <DialogHeader><DialogTitle>견적서 고객 발송</DialogTitle></DialogHeader>
-        <p className="text-sm text-muted-foreground">PDF·승인·수정요청·거절 링크(24시간)가 담긴 메일이 발송되고, 이전 링크는 무효가 됩니다.</p>
+        <p className="text-sm text-muted-foreground">PDF·승인·수정요청·거절 링크(2주간 유효)가 담긴 메일이 발송되고, 이전 링크는 무효가 됩니다.</p>
         {detail.recipients.length > 0 && (
           <select className={selectClass} value={email} onChange={(e) => setEmail(e.target.value)}>
             {detail.recipients.map((r) => <option key={r.seq} value={r.email}>{r.name} ({r.email})</option>)}

@@ -19,7 +19,7 @@ from app.services.email import notify_manager_contract_signed
 from app.services.staff_auth import client_ip
 
 router = APIRouter(prefix="/public/contracts", tags=["public-contracts"])
-EXPIRED = "링크가 만료되었습니다. (24시간 초과) 담당자에게 계약서 재발송을 요청해 주세요."
+EXPIRED = "링크가 만료되었습니다. (발송 후 2주 초과) 담당자에게 계약서 재발송을 요청해 주세요."
 NOT_YET = "이 계약서는 메일로 받은 기존 서명 링크에서 서명해 주세요."
 
 
