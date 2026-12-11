@@ -113,5 +113,8 @@ backend/credentials/
 # Misc
 # ===========================
 *.bak
+*.bak_*
+*.bak-*
+.env.bak*
 *.tmp
 *.temp
