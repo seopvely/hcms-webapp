@@ -1,9 +1,18 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { NextConfig } from "next";
+
+// 운영 빌드 폴더: ops/restart.sh 가 HCMS_DIST_DIR 에 빌드한 뒤 .active-dist 를 바꿔 전환한다. 없으면 .next
+const activeDistFile = join(process.cwd(), ".active-dist");
+const distDir =
+  process.env.HCMS_DIST_DIR ||
+  (existsSync(activeDistFile) && readFileSync(activeDistFile, "utf8").trim()) ||
+  ".next";
 
 const nextConfig: NextConfig = {
   ...(process.env.CAPACITOR_BUILD === 'true'
     ? { output: 'export' }
-    : {}),
+    : { distDir }),
 
   // cms(/managed) 옛 경로 → hcms 새 경로. 메일·북마크 링크 호환(SPEC 부록A). 정적 export(앱) 빌드에서는 무시된다.
   async redirects() {

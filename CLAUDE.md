@@ -12,7 +12,7 @@ HCMS Customer App — a customer-facing portal for 한결랩's PACMS (property/a
 
 ```bash
 # Service restart (production)
-~/restart.sh   # sudo systemctl restart hcms-frontend hcms-backend
+~/restart.sh   # ops/restart.sh: 쉬는 쪽 폴더(.next-a/.next-b)에 빌드 → 성공하면 전환·재시작, 실패하면 운영 그대로. systemctl restart 만으로는 프론트 수정이 반영되지 않는다
 
 # Frontend dev
 cd frontend && nvm use 20 && npm run dev     # port 8011
