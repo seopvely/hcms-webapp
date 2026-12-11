@@ -5,8 +5,8 @@
 
   동작
    - HCMS 데스크탑 앱 안에서 열리면 → 대상 화면으로 바로 이동 (앱도 이 주소를 직접 가로챈다)
-   - Mac 브라우저 → hankyeul:// 딥링크로 데스크탑 앱을 연다. 열리지 않으면 웹으로 계속 / 앱 설치 안내
-   - Mac 이 아닌 기기 → 웹으로 바로 이동
+   - Mac·Windows PC 브라우저 → hankyeul:// 딥링크로 데스크탑 앱을 연다. 열리지 않으면 웹으로 계속 / 앱 설치 안내
+   - 그 밖의 기기(휴대폰·태블릿) → 웹으로 바로 이동
   대상은 hcms·연동 사이트로만 한정한다 (앱의 src/main/routing.ts resolveOpenBridge 와 같은 규칙).
 -->
 <html lang="ko">
@@ -167,10 +167,11 @@
         var inDesktopApp = /HCMSDesktop\//.test(ua)
         // iPad 는 Mac 처럼 보이므로 터치 지원으로 걸러낸다
         var isMac = /Macintosh|Mac OS X/.test(ua) && !(navigator.maxTouchPoints > 1)
+        var isWindows = /Windows NT/.test(ua)
 
         function goWeb() { location.replace(target.href) }
 
-        if (inDesktopApp || !isMac || readPref()) {
+        if (inDesktopApp || !(isMac || isWindows) || readPref()) {
           goWeb()
           return
         }

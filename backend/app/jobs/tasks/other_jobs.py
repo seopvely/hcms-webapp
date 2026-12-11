@@ -204,7 +204,7 @@ def run_maint_renewal_scan(ctx: JobContext) -> None:
     lo, hi = datetime.combine(today, time.min), datetime.combine(end, time.max)
     ended = {r for (r,) in db.query(MaintRenewal.project_id).filter(MaintRenewal.status == "ended")}
     cands = db.query(Project).filter(Project.company_id.isnot(None), or_(Project.project_status.is_(None), Project.project_status != "3"),
-                                     ~Project.project_type.in_(["5", "6", "12", "13", "14"]),
+                                     ~Project.project_type.in_(["5", "6", "12", "13", "14", "17"]),
                                      or_(Project.contract_termination_date.between(lo, hi), Project.free_maint_end_date.between(today, end),
                                          Project.project_type == "15")).all()
     for p in cands:

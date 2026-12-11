@@ -25,6 +25,7 @@ STAFF_EVENT_TITLES = {
     "estimate.rejected": "견적 거절",
     "estimate.revision_requested": "견적 수정요청",
     "contract.signed_by_customer": "계약 서명",
+    "onboarding.draft": "온보딩 초안",
 }
 
 

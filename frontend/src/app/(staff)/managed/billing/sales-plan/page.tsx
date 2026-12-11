@@ -20,8 +20,8 @@ const ROWS: [string, string, string?][] = [
   ["sales_target", "매출 목표", "edit"], ["sales_plan", "매출 계획(알람·구독)"], ["receivable", "미수금 회수 예정"], ["sales_actual", "매출 실적"],
   ["sales_expected", "매출 예상"], ["sales_achievement", "달성률(%)", "rate"], ["pipeline", "영업 파이프라인(가중)"],
   ["purchase_target_base", "매입 목표(분류 외)", "edit"], ["purchase_target", "매입 목표 합계"], ["purchase_plan", "매입 계획(알람)"], ["outsourcing_plan", "외주 잔액"],
-  ["purchase_actual", "매입 실적(계산서)"], ["purchase_expected", "매입 예상"], ["purchase_rate", "집행률(%)", "rate"],
-  ["profit_before_tithe", "이익(십일조 전)"], ["tithe", "십일조"], ["profit", "이익"],
+  ["purchase_actual", "매입 실적(계산서)"], ["outsourcing_paid", "외주 지급"], ["purchase_expected", "매입 예상"], ["purchase_rate", "집행률(%)", "rate"],
+  ["profit_before_tithe", "이익(십일조 전)"], ["tithe", "십일조((매출−매입)×10%)"], ["profit", "이익"],
 ];
 
 // 매출·매입계획 (공급가 기준) — cms plan_utils.build_sales_plan 과 같은 숫자
@@ -114,8 +114,9 @@ function MonthDetail({ m, categories, writable, onBudget }: { m: Month; categori
       {list("매출 실적", m.sales_actual_items as Dict[], (r) => <><span className="w-20">{fmtDate(r.date as string)}</span><span className="w-12 text-muted-foreground">{r.field as string}</span><span className="flex-1 truncate">{r.company as string} {r.project as string}</span><span>{num(r.amount)}</span></>)}
       {list("미수금 회수 예정", m.receivable_items as Dict[], (r) => <><span className="w-20">{fmtDate(r.expected_date as string)}</span><span className="flex-1 truncate">{r.company as string} {r.project as string} · {r.label as string}{r.carried ? " (이월)" : ""}</span><span>{num(r.amount)}</span></>)}
       {list("영업 파이프라인", m.pipeline_items as Dict[], (r) => <><span className="w-20">{fmtDate(r.date as string)}</span><span className="flex-1 truncate">{r.company as string} {r.title as string} · {r.weight as number}%</span><span>{num(r.weighted)} / {num(r.amount)}</span></>)}
-      {list("매입 계획(알람)", m.purchase_items as Dict[], (r) => <><span className="w-20">{fmtDate(r.date as string)}</span><span className="flex-1 truncate">{r.title as string} · {r.cycle as string}{r.tithe_checked ? " · 십일조 매입" : ""}</span><span>{num(r.amount)}</span>{r.realized ? <span className="text-emerald-600">계산서 {num(r.realized_amount)}</span> : null}</>)}
+      {list("매입 계획(알람)", m.purchase_items as Dict[], (r) => <><span className="w-20">{fmtDate(r.date as string)}</span><span className="flex-1 truncate">{r.title as string} · {r.cycle as string}</span><span>{num(r.amount)}</span>{r.realized ? <span className="text-emerald-600">계산서 {num(r.realized_amount)}</span> : null}</>)}
       {list("매입 계산서", m.purchase_invoices as Dict[], (r) => <><span className="w-20">{fmtDate(r.date as string)}</span><span className="w-24 text-muted-foreground">{r.category as string}</span><span className="flex-1 truncate">{r.supplier as string} {r.item as string}</span><span>{num(r.amount)}</span></>)}
+      {list("외주 지급", m.outsourcing_paid_items as Dict[], (r) => <><span className="w-20">{fmtDate(r.date as string)}</span><span className="flex-1 truncate">{r.vendor as string} {r.project as string}{r.memo ? ` · ${r.memo as string}` : ""}</span><span>{num(r.amount)}</span></>)}
       {list("외주 잔액", m.outsourcing_items as Dict[], (r) => <><span className="w-20">{fmtDate(r.date as string)}</span><span className="flex-1 truncate">{r.vendor as string} {r.project as string}{r.overdue ? " (지연)" : ""}</span><span>{num(r.remaining)}</span></>)}
       <div>
         <p className="mb-1 text-sm font-semibold">분류별 매입 목표 / 실적</p>

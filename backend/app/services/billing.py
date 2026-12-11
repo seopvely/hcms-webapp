@@ -30,7 +30,6 @@ from app.models.customer import (
     Project,
     PurchaseTaxInvoice,
     SalesLead,
-    TithePurchaseCheck,
 )
 from app.utils.links import open_link
 
@@ -152,8 +151,13 @@ def extra_items(p: Payment) -> list[dict]:
             amount = int(it.get("amount") or 0)
         except (TypeError, ValueError):
             amount = 0
+        try:
+            vat = int(it.get("vat") or 0)
+        except (TypeError, ValueError):
+            vat = 0
         month = (it.get("month") or "").strip()
-        out.append({"name": it.get("name") or "", "amount": amount, "month": month if re.fullmatch(r"\d{4}-\d{2}", month) else None})
+        # amount = 부가세 포함 합계(cms 와 같은 뜻), vat = 그중 부가세(hcms 가 따로 남김, cms 저장 시 사라질 수 있음)
+        out.append({"name": it.get("name") or "", "amount": amount, "vat": vat, "month": month if re.fullmatch(r"\d{4}-\d{2}", month) else None})
     return out
 
 
@@ -405,8 +409,9 @@ def build_sales_plan(db: Session, year: int, today: date | None = None, include_
         "month": m, "is_past": (year, m) < cur, "is_current": (year, m) == cur, "is_future": (year, m) > cur,
         "sales_target": 0, "sales_plan": 0, "sales_plan_remaining": 0, "sales_actual": 0, "pipeline": 0,
         "purchase_target": 0, "purchase_target_base": 0, "purchase_target_by_cat": {c: 0 for c in EXPENSE_CATEGORIES},
-        "purchase_plan": 0, "purchase_plan_remaining": 0, "tithe_purchase": 0, "purchase_actual": 0,
-        "purchase_actual_by_cat": {c: 0 for c in EXPENSE_CATEGORIES}, "outsourcing_plan": 0, "receivable": 0,
+        "purchase_plan": 0, "purchase_plan_remaining": 0, "purchase_actual": 0,
+        "purchase_actual_by_cat": {c: 0 for c in EXPENSE_CATEGORIES}, "outsourcing_plan": 0, "outsourcing_paid": 0,
+        "outsourcing_paid_items": [], "receivable": 0,
         "receivable_items": [], "purchase_plan_total": 0, "purchase_from_target": False, "sales_items": [],
         "sales_actual_items": [], "pipeline_items": [], "purchase_items": [], "purchase_invoices": [], "outsourcing_items": [],
     } for m in range(1, 13)]
@@ -521,8 +526,6 @@ def build_sales_plan(db: Session, year: int, today: date | None = None, include_
         if inv.source_payment_alarm_id:
             realized.setdefault((inv.source_payment_alarm_id, inv.issue_date.month), inv)
 
-    tithe_checked = {(m, a) for m, a in db.query(TithePurchaseCheck.month, TithePurchaseCheck.payment_alarm_id).filter(
-        TithePurchaseCheck.year == year, TithePurchaseCheck.checked == True)}  # noqa: E712
     for a in db.query(PaymentAlarm).filter(PaymentAlarm.payment_type == "purchase", PaymentAlarm.valid_status == "valid"):
         amt = to_supply(a.amount)
         for d in expand_alarm_dates(a, ys, ye):
@@ -531,13 +534,24 @@ def build_sales_plan(db: Session, year: int, today: date | None = None, include_
             r["purchase_plan"] += amt
             if not inv:
                 r["purchase_plan_remaining"] += amt
-            checked = (d.month, a.seq) in tithe_checked
-            if checked:
-                r["tithe_purchase"] += amt
-            r["purchase_items"].append({"tithe_checked": checked, "seq": a.seq, "title": a.title, "cycle": CYCLE_LABELS.get(a.cycle_type or "", ""),
+            r["purchase_items"].append({"seq": a.seq, "title": a.title, "cycle": CYCLE_LABELS.get(a.cycle_type or "", ""),
                                         "date": d, "amount": amt, "realized": bool(inv), "realized_amount": inv.supply_amount if inv else None})
 
     vendors = {v.seq: v.name for v in db.query(OutsourcingVendor)}
+    # 외주 지급(지급일 기준) — 매입계산서가 잡힌 외주건은 매입 실적에 이미 있어 뺀다(월별 손익과 같은 기준).
+    invoiced = _invoiced_outsourcing_ids(db)
+    out_by_seq = {o.seq: o for o in db.query(Outsourcing)}
+    for p in db.query(OutsourcingPayment).filter(OutsourcingPayment.paid_date >= ys, OutsourcingPayment.paid_date <= ye):
+        if p.outsourcing_id in invoiced:
+            continue
+        o = out_by_seq.get(p.outsourcing_id)
+        amt = to_supply(p.amount)
+        r = M(p.paid_date.month)
+        r["outsourcing_paid"] += amt
+        r["outsourcing_paid_items"].append({"seq": p.seq, "outsourcing_id": p.outsourcing_id, "date": p.paid_date,
+                                            "vendor": vendors.get(o.vendor_id, "") if o else "",
+                                            "project": (projects.get(o.project_id) or "") if o else "",
+                                            "memo": p.memo or "", "amount": amt, "amount_vat": int(p.amount)})
     for o in db.query(Outsourcing).filter(Outsourcing.status == "active"):
         if o.amount is None:
             continue
@@ -575,13 +589,14 @@ def build_sales_plan(db: Session, year: int, today: date | None = None, include_
             r["sales_plan_remaining"] = 0
             r["purchase_plan_remaining"] = 0
         if r["is_past"]:
-            r["sales_expected"], r["purchase_expected"] = r["sales_actual"], r["purchase_actual"]
-            r["profit"] = r["sales_actual"] - r["purchase_actual"]
+            r["sales_expected"] = r["sales_actual"]
+            r["purchase_expected"] = r["purchase_actual"] + r["outsourcing_paid"]
+            r["profit"] = r["sales_actual"] - r["purchase_expected"]
             r["sales_achievement"] = rate(r["sales_actual"], r["sales_target"])
             r["purchase_rate"] = rate(r["purchase_actual"], r["purchase_target"])
         elif r["is_future"]:
             r["sales_expected"] = r["sales_plan_remaining"] + r["receivable"]
-            r["purchase_plan_total"] = r["purchase_plan"] + r["outsourcing_plan"]
+            r["purchase_plan_total"] = r["purchase_plan"] + r["outsourcing_plan"] + r["outsourcing_paid"]
             r["purchase_from_target"] = r["purchase_target"] > r["purchase_plan_total"]
             r["purchase_expected"] = max(r["purchase_target"], r["purchase_plan_total"])
             r["profit"] = r["sales_expected"] - r["purchase_expected"]
@@ -589,23 +604,26 @@ def build_sales_plan(db: Session, year: int, today: date | None = None, include_
             r["purchase_rate"] = rate(r["purchase_expected"], r["purchase_target"])
         else:
             r["sales_expected"] = r["sales_actual"] + r["sales_plan_remaining"] + r["receivable"]
-            r["purchase_expected"] = r["purchase_actual"] + r["purchase_plan_remaining"] + r["outsourcing_plan"]
+            r["purchase_expected"] = r["purchase_actual"] + r["outsourcing_paid"] + r["purchase_plan_remaining"] + r["outsourcing_plan"]
             r["profit"] = r["sales_expected"] - r["purchase_expected"]
             r["sales_achievement"] = rate(r["sales_actual"], r["sales_target"])
             r["purchase_rate"] = rate(r["purchase_actual"], r["purchase_target"])
         r["sales_expected_achievement"] = rate(r["sales_expected"], r["sales_target"])
         r["profit_before_tithe"] = r["profit"]
-        r["tithe_base"] = max(r["sales_expected"] - r["tithe_purchase"], 0)
+        # 십일조 = (매출 − 매입 − 외주) × 10%, 손실 달은 0 — 월별 손익(build_pl_cashflow)과 같은 기준.
+        # 지난 달은 실적(매입계산서 + 외주 지급), 이번·미래 달은 매입 예상까지 포함.
+        r["tithe_base"] = max(r["profit_before_tithe"], 0)
         r["tithe"] = _round_half_up(Decimal(r["tithe_base"]) * TITHE_RATE) if include_tithe else 0
         r["profit"] = r["profit_before_tithe"] - r["tithe"]
         for k in ("sales_items", "purchase_items"):
             r[k].sort(key=lambda i: (i["date"], i["title"]))
         r["sales_actual_items"].sort(key=lambda i: (i["date"], i["seq"]))
+        r["outsourcing_paid_items"].sort(key=lambda i: (i["date"], i["seq"]))
         r["receivable_items"].sort(key=lambda i: (i["expected_date"], i["payment_seq"]))
 
     keys = ["sales_target", "sales_plan", "receivable", "sales_actual", "sales_expected", "pipeline", "purchase_target",
             "purchase_target_base", "purchase_plan", "purchase_plan_remaining", "purchase_actual", "outsourcing_plan",
-            "purchase_expected", "profit_before_tithe", "tithe_purchase", "tithe_base", "tithe", "profit"]
+            "outsourcing_paid", "purchase_expected", "profit_before_tithe", "tithe_base", "tithe", "profit"]
     totals = {k: sum(r[k] for r in months) for k in keys}
     totals["sales_achievement"] = rate(totals["sales_expected"], totals["sales_target"])
     totals["purchase_rate"] = rate(totals["purchase_expected"], totals["purchase_target"])
@@ -695,12 +713,13 @@ def build_pl_cashflow(db: Session, year: int, today: date | None = None) -> dict
         cash["balance_est"] = None if r["is_future"] or not snap else int(snap.amount) + net_between(snap.as_of_date, me)
         cash["balance_from"] = snap.as_of_date if snap and cash["balance_est"] is not None else None
 
-        outsourcing_paid = to_supply(cash["out_outsourcing"])
+        outsourcing_paid = r["outsourcing_paid"]  # 매출·매입계획과 같은 값(지급 건별 공급가)
         cost = r["purchase_actual"] + outsourcing_paid
         pl = {"sales_actual": r["sales_actual"], "purchase_actual": r["purchase_actual"],
               "purchase_actual_by_cat": {c: v for c, v in r["purchase_actual_by_cat"].items() if v},
               "outsourcing_paid": outsourcing_paid, "cost": cost,
-              "tithe": _round_half_up(Decimal(max(r["sales_actual"] - r["tithe_purchase"], 0)) * TITHE_RATE)}
+              # 십일조 = (매출 − 매입계산서 − 외주 지급) × 10%. 손실 달은 0.
+              "tithe": _round_half_up(Decimal(max(r["sales_actual"] - cost, 0)) * TITHE_RATE)}
         pl["profit"] = pl["sales_actual"] - cost - pl["tithe"]
         expected = None if r["is_past"] else {"sales": r["sales_expected"], "purchase": r["purchase_expected"], "profit": r["profit"]}
         months.append({"month": m, "is_past": r["is_past"], "is_current": r["is_current"], "is_future": r["is_future"],

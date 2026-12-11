@@ -69,15 +69,18 @@ def list_desktop(after: str | None = None, limit: int = Query(20, ge=1, le=50),
 
 
 class ReadRequest(BaseModel):
-    ids: list[str]
+    ids: list[str] = []
+    all: bool = False  # 앱의 "알림 모두 읽음" — 내 읽지 않은 알림 전부
 
 
 @router.post("/read")
 def mark_read(body: ReadRequest, who: tuple[str, int] = Depends(get_recipient), db: Session = Depends(get_db)):
-    """데스크탑에서 누른 알림을 읽음으로. 내 알림만 바뀐다."""
+    """데스크탑에서 누른 알림을 읽음으로({"ids": [...]} 또는 {"all": true}). 내 알림만 바뀐다."""
     ids = [int(i) for i in body.ids if str(i).isdigit()][:200]
-    if ids:
-        _mine(db, who).filter(DesktopNotification.id.in_(ids), DesktopNotification.read_at.is_(None)).update(
-            {DesktopNotification.read_at: datetime.now()}, synchronize_session=False)
+    if body.all or ids:
+        q = _mine(db, who).filter(DesktopNotification.read_at.is_(None))
+        if not body.all:
+            q = q.filter(DesktopNotification.id.in_(ids))
+        q.update({DesktopNotification.read_at: datetime.now()}, synchronize_session=False)
         db.commit()
     return {"unread_count": _unread(db, who)}

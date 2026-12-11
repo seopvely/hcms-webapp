@@ -1,13 +1,14 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Trash2 } from "lucide-react";
+import { ArrowLeft, Camera, ExternalLink, ImageUp, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { AppAlertDialog } from "@/components/common/app-alert-dialog";
+import { AiProgress, useAiJob } from "@/components/managed/ai-assist";
 import { useToast } from "@/components/common/app-toast";
 import { Field, apiErrorDetail, selectClass } from "@/components/managed/field";
 import { type SearchItem, SearchSelect } from "@/components/managed/search-select";
@@ -18,6 +19,8 @@ import { useTaxOptions } from "./tax-ui";
 
 type Dict = Record<string, unknown>;
 type Kind = "purchases" | "sales";
+type Scan = { supplier_name: string; supplier_no: string; issue_date: string; item: string; supply_amount: number; tax_amount: number; total_amount: number };
+const digits = (s: string | null | undefined) => (s ?? "").replace(/\D/g, "");
 const KEYS: Record<Kind, string[]> = {
   purchases: ["issue_date", "supplier_name", "supplier_no", "client_id", "item", "supply_amount", "tax_amount", "expense_category", "deduction_status", "payment_method", "memo"],
   sales: ["issue_date", "buyer_name", "buyer_no", "client_id", "item", "supply_amount", "tax_amount", "issue_status", "payment_status", "payment_date", "memo"],
@@ -28,7 +31,7 @@ export function InvoiceForm({ kind, id, data }: { kind: Kind; id: string; data: 
   const router = useRouter();
   const { toast } = useToast();
   const { data: me } = useStaffMe();
-  const { data: o } = useTaxOptions();
+  const { data: o, refetch: refetchOptions } = useTaxOptions();
   const { data: prefill } = useStaffGet<Dict[]>(["tax", "sales-prefill"], kind === "sales" && !data ? "/tax/sales/prefill-histories" : null);
   const write = useStaffWrite(["tax"]);
   const canWrite = !!me?.write_areas.includes("tax");
@@ -55,6 +58,61 @@ export function InvoiceForm({ kind, id, data }: { kind: Kind; id: string; data: 
     if (!hit) return;
     setV((x) => ({ ...x, supplier_name: hit.name, supplier_no: hit.business_number || "", ...(src === "c" ? { client_id: key } : {}) }));
   };
+  // 사진 판독(매입) — 값을 칸에 채우고, 사업자번호(숫자만 비교)가 공급자 목록·외주업체·고객업체에 있으면 그 공급자를 고른다.
+  // 없으면 공급자 목록 관리로 안내만 한다(자동 등록 안 함). 등록하고 이 화면으로 돌아오면 목록이 다시 불려 자동으로 고른다.
+  const scanJob = useAiJob<Scan>();
+  const [scan, setScan] = useState<{ name: string; no: string; matched: boolean } | null>(null);
+  const cameraRef = useRef<HTMLInputElement>(null);
+  const photoRef = useRef<HTMLInputElement>(null);
+  const findSupplier = (no: string) => {
+    const d = digits(no);
+    if (d.length < 10) return "";
+    const s = o?.suppliers.find((x) => digits(x.business_number) === d);
+    if (s) return `s:${s.id}`;
+    const vi = o?.vendors.findIndex((x) => digits(x.business_number) === d) ?? -1;
+    if (vi >= 0) return `v:${vi}`;
+    const c = o?.clients.find((x) => digits(x.business_number) === d);
+    return c ? `c:${c.seq}` : "";
+  };
+  const applyScan = (r: Scan) => {
+    setTotal("");
+    setV((x) => ({
+      ...x, issue_date: r.issue_date || x.issue_date, item: r.item || x.item,
+      ...(r.supply_amount || r.tax_amount ? { supply_amount: String(r.supply_amount), tax_amount: String(r.tax_amount) } : {}),
+    }));
+    const hit = findSupplier(r.supplier_no);
+    if (hit) pickSupplier(hit);
+    else {
+      setPicked("");
+      setV((x) => ({ ...x, supplier_name: r.supplier_name || x.supplier_name, supplier_no: r.supplier_no || x.supplier_no }));
+    }
+    setScan({ name: r.supplier_name, no: r.supplier_no, matched: !!hit });
+  };
+  const scanPhoto = (f: File | undefined) => {
+    if (!f) return;
+    setScan(null);
+    setFiles((x) => [...x, f]); // 찍은 사진은 계산서 첨부로도 저장한다
+    const fd = new FormData();
+    fd.append("image", f);
+    scanJob.start("/ai/tax-invoice-scan", fd, applyScan);
+  };
+  // 목록에 없던 공급자를 다른 탭에서 등록하고 돌아오면 목록을 다시 불러(기본 staleTime 60초라 직접) 자동으로 고른다
+  const waiting = !!scan && !scan.matched && digits(scan.no).length >= 10;
+  useEffect(() => {
+    if (!waiting) return;
+    const onFocus = () => { if (document.visibilityState === "visible") refetchOptions(); };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
+    return () => { window.removeEventListener("focus", onFocus); document.removeEventListener("visibilitychange", onFocus); };
+  }, [waiting, refetchOptions]);
+  useEffect(() => {
+    if (!scan || scan.matched) return;
+    const hit = findSupplier(scan.no);
+    if (!hit) return;
+    pickSupplier(hit);
+    setScan({ ...scan, matched: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [o]);
   const supplierItems = useMemo<SearchItem[]>(() => [
     ...(o?.suppliers ?? []).map((s) => ({ value: `s:${s.id}`, label: s.name, sub: s.business_number, group: "자주 쓰는 공급자", rank: s.use_count, hint: `${s.use_count}회` })),
     ...(o?.vendors ?? []).map((s, i) => ({ value: `v:${i}`, label: s.name, sub: s.business_number, group: "외주업체" })),
@@ -115,6 +173,43 @@ export function InvoiceForm({ kind, id, data }: { kind: Kind; id: string; data: 
           </Field>
         )}
         {purchase && canWrite && (
+          <div className="space-y-2 rounded-xl border border-dashed border-indigo-200 bg-indigo-50/40 p-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" size="sm" className="rounded-xl" disabled={scanJob.running} onClick={() => cameraRef.current?.click()}>
+                <Camera className="mr-1 h-4 w-4" /> 사진 찍어 채우기
+              </Button>
+              <Button type="button" size="sm" variant="outline" className="rounded-xl" disabled={scanJob.running} onClick={() => photoRef.current?.click()}>
+                <ImageUp className="mr-1 h-4 w-4" /> 사진 파일 선택
+              </Button>
+              <span className="text-xs text-muted-foreground">AI 가 계산서를 읽어 아래 칸을 채웁니다. 저장 전에 꼭 확인하세요.</span>
+              <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { scanPhoto(e.target.files?.[0]); e.target.value = ""; }} />
+              <input ref={photoRef} type="file" accept="image/*,.heic" className="hidden" onChange={(e) => { scanPhoto(e.target.files?.[0]); e.target.value = ""; }} />
+            </div>
+            <AiProgress running={scanJob.running} elapsed={scanJob.job?.elapsed ?? 0} model={scanJob.job?.model} label="사진을 읽는 중…" hint="보통 10~30초" />
+            {scanJob.error && <p className="text-sm text-red-600">{scanJob.error}</p>}
+            {scan && (scan.matched ? (
+              <p className="text-sm text-emerald-700">사업자번호 {scan.no} 로 공급자 &apos;{v.supplier_name}&apos; 을(를) 선택했습니다.</p>
+            ) : (
+              <div className="space-y-1 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                <p>
+                  {digits(scan.no).length < 10 ? "사진에서 사업자등록번호를 읽지 못했습니다." : `사업자번호 ${scan.no}${scan.name ? `(${scan.name})` : ""} 공급자가 목록에 없습니다.`}
+                  {" "}읽은 상호·번호는 칸에 채워 두었습니다.
+                </p>
+                {digits(scan.no).length >= 10 && (
+                  <p className="text-xs">
+                    <a className="inline-flex items-center gap-1 font-medium underline" target="_blank" rel="noopener"
+                      href={`/managed/settings/suppliers?${new URLSearchParams({ name: scan.name, no: scan.no })}`}>
+                      공급자 목록 관리에서 등록 <ExternalLink className="h-3 w-3" />
+                    </a>
+                    {" "}— 새 탭에서 등록하고 이 화면으로 돌아오면 자동으로 선택됩니다.{" "}
+                    <button type="button" className="underline" onClick={() => refetchOptions()}>다시 대조</button>
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+        {purchase && canWrite && (
           <div className="flex flex-wrap items-end gap-2">
             <Field label="공급자 선택" className="min-w-0 flex-1">
               <SearchSelect items={supplierItems} value={picked} onChange={pickSupplier}
@@ -159,7 +254,13 @@ export function InvoiceForm({ kind, id, data }: { kind: Kind; id: string; data: 
               {canWrite && <button className="text-red-600" onClick={async () => { if (!window.confirm("첨부를 삭제할까요?")) return; try { await write.mutateAsync({ url: `/tax/attachments/${a.id}/delete` }); toast("success", "삭제했습니다."); } catch (err) { toast("error", apiErrorDetail(err, "삭제에 실패했습니다.")); } }}>삭제</button>}
             </div>
           ))}
-          {canWrite && <input type="file" multiple className="text-xs" onChange={(e) => setFiles(Array.from(e.target.files ?? []))} />}
+          {files.map((f, i) => (
+            <div key={i} className="flex items-center gap-2 text-xs text-muted-foreground">
+              <span>{f.name} (저장하면 첨부)</span>
+              <button className="text-red-600" onClick={() => setFiles((x) => x.filter((_, j) => j !== i))}>빼기</button>
+            </div>
+          ))}
+          {canWrite && <input type="file" multiple className="text-xs" onChange={(e) => { const add = Array.from(e.target.files ?? []); setFiles((x) => [...x, ...add]); e.target.value = ""; }} />}
         </div>
         {canWrite && <div className="flex justify-end"><Button className="rounded-xl" onClick={save} disabled={write.isPending}>저장</Button></div>}
       </CardContent></Card>

@@ -6,7 +6,7 @@ from pydantic import BaseModel
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
-from app.services.points import calculate_remaining_points
+from app.services.points import MANUAL_CHARGE_PREFIX, calculate_remaining_points, project_point_cycle
 from app.api.endpoints.managed.common import (
     POINT_STATUS_LABELS,
     POINT_TYPE_LABELS,
@@ -20,7 +20,7 @@ from app.core.deps import get_current_staff
 from app.db.session import get_db
 from app.models.customer import CustomAuthUser, PointHistory, Project
 from app.services import staff_auth
-from app.utils.point_cycle import get_point_cycle
+from app.utils.point_cycle import _as_date
 
 router = APIRouter(prefix="/points", tags=["managed-points"])
 
@@ -86,7 +86,7 @@ def project_balances(db: Session = Depends(get_db)):
     )
     items = []
     for p in projects:
-        cycle = get_point_cycle(p)
+        cycle = project_point_cycle(db, p)
         remaining = calculate_remaining_points(p, db, p.company_id) if p.company_id else 0
         items.append({
             "project_id": p.seq,
@@ -122,17 +122,21 @@ def adjust(body: PointAdjust, request: Request,
     project = db.query(Project).filter(Project.seq == body.project_id).first()
     if project is None:
         raise HTTPException(status_code=404, detail="프로젝트를 찾을 수 없습니다.")
+    return {"seq": _record(db, request, staff, project, 1 if body.point_type == "1" else -1, body.points, body.reason)}
+
+
+def _record(db: Session, request: Request, staff: CustomAuthUser, project: Project, sign: int, points: int, reason: str) -> int:
+    """수동 충전/차감 행 기록 + 감사 로그 + 커밋. 새 행 seq 를 돌려준다."""
     now = datetime.now()
-    sign = 1 if body.point_type == "1" else -1
     row = PointHistory(
         company_id=project.company_id,
         project_id=project.seq,
-        point=sign * body.points,
-        point_type=body.point_type,
+        point=sign * points,
+        point_type="1" if sign > 0 else "2",
         status="2",
         point_category="1",
-        content=f"[수동 {'충전' if sign > 0 else '차감'}] {body.reason.strip()}",
-        edit_reason=body.reason.strip(),
+        content=f"{MANUAL_CHARGE_PREFIX if sign > 0 else '[수동 차감]'} {reason.strip()}",
+        edit_reason=reason.strip(),
         contract_date=project.contract_date,
         contract_termination_date=project.contract_termination_date,
         writer_id=staff.id,
@@ -144,6 +148,33 @@ def adjust(body: PointAdjust, request: Request,
     db.add(row)
     db.flush()
     staff_auth.audit(db, request, "point_adjust", user_id=staff.id, target=f"project:{project.seq}",
-                     detail=f"{sign * body.points} point_history:{row.seq}")
+                     detail=f"{sign * points} point_history:{row.seq}")
     db.commit()
-    return {"seq": row.seq}
+    return row.seq
+
+
+class ProjectCharge(BaseModel):
+    points: int
+    reason: str
+    password: str
+
+
+@router.post("/projects/{seq}/charge", dependencies=[require_write("points")])
+def charge_project(seq: int, body: ProjectCharge, request: Request,
+                   staff: CustomAuthUser = Depends(get_current_staff), db: Session = Depends(get_db)):
+    """프로젝트 화면의 유지보수 포인트 충전 — 유형이 유지보수(9)인 프로젝트만."""
+    verify_step_up(staff, body.password)
+    if body.points <= 0:
+        raise HTTPException(status_code=400, detail="포인트(1 이상)를 확인하세요.")
+    if not body.reason.strip():
+        raise HTTPException(status_code=400, detail="사유를 입력하세요.")
+    project = db.query(Project).filter(Project.seq == seq).first()
+    if project is None:
+        raise HTTPException(status_code=404, detail="프로젝트를 찾을 수 없습니다.")
+    if str(project.project_type or "") != "9":
+        raise HTTPException(status_code=400, detail="유형이 유지보수인 프로젝트만 포인트를 충전할 수 있습니다.")
+    today = date.today()
+    start, end = _as_date(project.contract_date), _as_date(project.contract_termination_date)
+    if not start or not end or not (start <= today <= end):
+        raise HTTPException(status_code=400, detail="계약 기간 중인 프로젝트만 충전할 수 있습니다(충전분은 현재 6개월 주기에 더해집니다).")
+    return {"seq": _record(db, request, staff, project, 1, body.points, body.reason)}

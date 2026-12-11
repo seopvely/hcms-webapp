@@ -16,7 +16,8 @@ from sqlalchemy import func, or_, text
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.endpoints.estimates import WITHDRAW_REASON_PREFIX, build_estimate_pdf_data
-from app.services.estimate_calc import amounts
+from app.models.estimate_item_free import EstimateItemFree
+from app.services.estimate_calc import amounts, free_item_ids, set_item_free
 from app.db.locks import hold_lock
 from app.api.endpoints.managed.common import apply_sort, page_response, require_write, verify_step_up, write_enabled
 from app.core.deps import get_current_staff
@@ -45,7 +46,7 @@ CONTRACT_STATUS_LABELS = {"1": "작성중", "2": "검토대기", "3": "발송", 
 PROJECT_TYPES = {
     "1": "웹사이트", "2": "모바일앱", "3": "웹앱", "4": "웹+앱", "5": "도메인", "6": "보안서버", "7": "쇼핑몰",
     "8": "운영", "9": "유지보수", "10": "서버관리", "11": "서버마이그레이션", "12": "호스팅", "13": "개발구독",
-    "14": "AI개발팀구축(판매종료)", "15": "유지보수구독", "16": "FDE",
+    "14": "AI개발팀구축(판매종료)", "15": "유지보수구독", "16": "FDE", "17": "이메일호스팅",
 }
 SENDABLE = {"1", "2", "4"}
 MANUAL_STATUSES = {"1", "2", "3", "4"}
@@ -205,6 +206,7 @@ def get_estimate(seq: int, db: Session = Depends(get_db)):
         data[f] = _iso(getattr(e, f))
     data["tax_rate"] = float(e.tax_rate) if e.tax_rate is not None else None
     data["discount_rate"] = float(e.discount_rate) if e.discount_rate is not None else None
+    free = free_item_ids(db, e.items)
     return {
         "seq": e.seq,
         **data,
@@ -220,7 +222,7 @@ def get_estimate(seq: int, db: Session = Depends(get_db)):
         "items": [{
             "seq": i.seq, "item_order": i.item_order, "category": i.category, "item_name": i.item_name,
             "specification": i.specification, "quantity": i.quantity, "unit": i.unit, "unit_price": i.unit_price,
-            "is_separate": bool(i.is_separate), "remarks": i.remarks,
+            "is_separate": bool(i.is_separate) and i.seq not in free, "is_free": i.seq in free, "remarks": i.remarks,
             "total": 0 if i.is_separate else (i.quantity or 0) * (i.unit_price or 0),
         } for i in sorted(e.items, key=lambda x: (x.item_order or 0, x.seq))],
         "histories": [{
@@ -372,6 +374,7 @@ def delete_estimate(seq: int, body: StepUp, request: Request, staff: CustomAuthU
         raise HTTPException(status_code=400, detail="계약전환된 견적서는 삭제할 수 없습니다.")
     if db.query(EstimateContract.seq).filter(EstimateContract.estimate_id == seq, EstimateContract.status.in_(["4", "6"])).first():
         raise HTTPException(status_code=400, detail="서명된 계약서가 있는 견적서는 삭제할 수 없습니다.")
+    db.query(EstimateItemFree).filter(EstimateItemFree.item_id.in_(db.query(EstimateItem.seq).filter(EstimateItem.estimate_id == seq))).delete(synchronize_session=False)
     db.query(EstimateItem).filter(EstimateItem.estimate_id == seq).delete(synchronize_session=False)
     db.query(EstimateStatusHistory).filter(EstimateStatusHistory.estimate_id == seq).delete(synchronize_session=False)
     db.query(EstimateRevisionRequest).filter(EstimateRevisionRequest.estimate_id == seq).delete(synchronize_session=False)
@@ -396,7 +399,12 @@ class ItemBody(BaseModel):
     unit: str = "식"
     unit_price: int = 0
     is_separate: bool = False
+    is_free: bool = False  # 무상: DB 는 is_separate=1(합계 제외) + hcms estimate_item_free
     remarks: str | None = None
+
+    def columns(self) -> dict:
+        """estimate_item 컬럼 값(무상이면 is_separate=1)."""
+        return self.model_dump(exclude={"is_free", "seq"}) | {"is_separate": self.is_separate or self.is_free}
 
 
 def _editable(db: Session, seq: int) -> Estimate:
@@ -414,8 +422,10 @@ def add_item(seq: int, body: ItemBody, db: Session = Depends(get_db)):
     order = max((i.item_order or 0 for i in e.items), default=0) + 1
     now = datetime.now()
     item = EstimateItem(estimate_id=seq, item_order=order, created_at=now, updated_at=now,
-                        **(body.model_dump() | {"unit": body.unit or "식"}))
+                        **(body.columns() | {"unit": body.unit or "식"}))
     db.add(item)
+    db.flush()
+    set_item_free(db, item.seq, body.is_free)
     e.updated_at = now
     db.commit()
     return {"seq": item.seq}
@@ -427,8 +437,9 @@ def update_item(item_id: int, body: ItemBody, db: Session = Depends(get_db)):
     if item is None:
         raise HTTPException(status_code=404, detail="항목을 찾을 수 없습니다.")
     _editable(db, item.estimate_id)
-    for key, value in body.model_dump().items():
+    for key, value in body.columns().items():
         setattr(item, key, value)
+    set_item_free(db, item.seq, body.is_free)
     item.updated_at = datetime.now()
     db.commit()
     return {"ok": True}
@@ -440,6 +451,7 @@ def delete_item(item_id: int, db: Session = Depends(get_db)):
     if item is None:
         raise HTTPException(status_code=404, detail="항목을 찾을 수 없습니다.")
     _editable(db, item.estimate_id)
+    set_item_free(db, item.seq, False)
     db.delete(item)
     db.commit()
     return {"ok": True}
@@ -470,9 +482,10 @@ def replace_items(seq: int, body: ItemSetBody, db: Session = Depends(get_db)):
     now = datetime.now()
     for item_id, item in existing.items():
         if item_id not in keep:
+            set_item_free(db, item_id, False)
             db.delete(item)
     for order, r in enumerate(body.items, start=1):
-        data = r.model_dump(exclude={"seq"}) | {"unit": r.unit or "식", "item_name": r.item_name.strip()}
+        data = r.columns() | {"unit": r.unit or "식", "item_name": r.item_name.strip()}
         if r.seq:
             item = existing[r.seq]
             for key, value in data.items():
@@ -480,7 +493,10 @@ def replace_items(seq: int, body: ItemSetBody, db: Session = Depends(get_db)):
             item.item_order = order
             item.updated_at = now
         else:
-            db.add(EstimateItem(estimate_id=seq, item_order=order, created_at=now, updated_at=now, **data))
+            item = EstimateItem(estimate_id=seq, item_order=order, created_at=now, updated_at=now, **data)
+            db.add(item)
+            db.flush()
+        set_item_free(db, item.seq, r.is_free)
     e.updated_at = now
     db.commit()
     return {"ok": True, "count": len(body.items)}
@@ -504,25 +520,31 @@ class ScaleBody(BaseModel):
 
 @router.post("/{seq}/items/scale", dependencies=[WRITE])
 def scale_items(seq: int, body: ScaleBody, db: Session = Depends(get_db)):
-    """단가 일괄 조정(cms 견적서관리(new)): 목표 소계 ÷ 현재 소계 비율, 50만원 단위 반올림(0 초과면 최소 50만원), 별도 항목 제외."""
+    """단가 일괄 조정: 목표 소계 ÷ 현재 소계 비율로 단가를 곱해 반올림(100만원 이상 10만원·그 밖 1만원 단위, 최소 1단위),
+    남는 차액은 수량 1 항목 중 금액이 가장 큰 항목에 더해 소계를 목표에 정확히 맞춘다. 별도·단가 0 항목 제외.
+    (cms 의 50만원 단위 반올림은 페이지 단가처럼 작은 단가를 50만원으로 올려 소계가 크게 틀어져 쓰지 않는다)"""
     e = _editable(db, seq)
     current = amounts(e)["subtotal"]
     if current <= 0 or body.target_subtotal <= 0:
         raise HTTPException(status_code=400, detail="현재 소계와 목표 소계가 0 보다 커야 합니다.")
     ratio = body.target_subtotal / current
-    preview = []
-    for i in e.items:
-        if i.is_separate or not i.unit_price:
-            continue
-        new_price = int(round(i.unit_price * ratio / 500000) * 500000) or 500000
-        preview.append({"seq": i.seq, "item_name": i.item_name, "old": i.unit_price, "new": new_price})
-        if body.apply:
-            i.unit_price = new_price
+    rows = [i for i in e.items if not i.is_separate and i.unit_price]
+    prices = {}
+    for i in rows:
+        step = 100000 if i.unit_price >= 1000000 else 10000
+        prices[i.seq] = max(step, int(round(i.unit_price * ratio / step)) * step)
+    residual = body.target_subtotal - sum(prices[i.seq] * (i.quantity or 0) for i in rows)
+    singles = [i for i in rows if (i.quantity or 0) == 1 and prices[i.seq] + residual > 0]
+    if residual and singles:
+        prices[max(singles, key=lambda i: prices[i.seq]).seq] += residual
+    preview = [{"seq": i.seq, "item_name": i.item_name, "old": i.unit_price, "new": prices[i.seq]} for i in rows]
     if body.apply:
+        for i in rows:
+            i.unit_price = prices[i.seq]
         e.updated_at = datetime.now()
         db.commit()
     return {"ratio": round(ratio, 4), "items": preview,
-            "new_subtotal": sum(p["new"] * next(x.quantity or 0 for x in e.items if x.seq == p["seq"]) for p in preview)}
+            "new_subtotal": sum(prices[i.seq] * (i.quantity or 0) for i in rows)}
 
 
 # ── 발송·상태 ───────────────────────────────────────────────────────────

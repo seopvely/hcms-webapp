@@ -18,7 +18,8 @@ import { useNavigationStore } from "@/store/navigation-store";
 import { useStaffGet, useStaffWrite } from "@/lib/staff-ops";
 
 type Dict = Record<string, unknown>;
-type Extra = { name: string; amount: string; month: string };
+type Extra = { name: string; amount: string; vat: string; month: string };
+const num = (x: string) => Number(x.replace(/,/g, "")) || 0;
 const opts = (m?: Record<string, string>) => Object.entries(m ?? {}) as [string, string][];
 const BASE: FieldSpec[] = [
   { key: "company_id", label: "업체", type: "select", search: true }, { key: "project_id", label: "프로젝트", type: "select", search: true },
@@ -64,12 +65,16 @@ function Editor({ id, data }: { id: string; data: Dict | null }) {
     };
     return BASE.map((f) => (options[f.key] ? { ...f, options: options[f.key] } : f));
   }, [o, projects]);
-  const [extras, setExtras] = useState<Extra[]>(() => ((data?.extra_items as Dict[] | undefined) ?? []).map((e) => ({ name: e.name as string, amount: String(e.amount ?? ""), month: (e.month as string) ?? "" })));
-  const extraTotal = extras.reduce((a, e) => a + (Number(e.amount.replace(/,/g, "")) || 0), 0);
+  const [extras, setExtras] = useState<Extra[]>(() => ((data?.extra_items as Dict[] | undefined) ?? []).map((e) => {
+    // 서버의 amount 는 부가세 포함 합계 — 화면에는 공급가 + 부가세로 나눠 보인다
+    const vat = Number(e.vat ?? 0) || 0;
+    return { name: e.name as string, amount: e.amount == null ? "" : String(Number(e.amount) - vat), vat: vat ? String(vat) : "", month: (e.month as string) ?? "" };
+  }));
+  const extraTotal = extras.reduce((a, e) => a + num(e.amount) + num(e.vat), 0);
   const base = Number((v.base_amount ?? "").replace(/,/g, "")) || 0;
 
   const save = async () => {
-    const body = { ...toPayload(fields, v), extra_items: extras.filter((e) => e.name.trim()).map((e) => ({ name: e.name, amount: e.amount, month: e.month || null })) } as Dict;
+    const body = { ...toPayload(fields, v), extra_items: extras.filter((e) => e.name.trim()).map((e) => ({ name: e.name, amount: e.amount, vat: e.vat, month: e.month || null })) } as Dict;
     try {
       if (!data) {
         const res = await write.mutateAsync({ url: "/billing/payments", body });
@@ -101,17 +106,21 @@ function Editor({ id, data }: { id: string; data: Dict | null }) {
       <Card className="rounded-2xl"><CardContent className="space-y-4 pt-5 pb-5">
         <FormGrid fields={fields} values={v} disabled={!canWrite} onChange={(k, val) => setV((s) => ({ ...s, [k]: val, ...(k === "company_id" ? { project_id: "" } : {}) }))} />
         <div className="space-y-2">
-          <p className="text-sm font-semibold">추가 비용(1회성 — 발생월에 청구, 비우면 계약 시작월)</p>
+          <p className="text-sm font-semibold">추가 비용(1회성 — 발생월에 청구, 비우면 계약 시작월 · 부가세를 넣으면 금액에 더해 청구)</p>
           {extras.map((e, i) => (
-            <div key={i} className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div key={i} className="grid grid-cols-2 gap-2 sm:grid-cols-5">
               <Input className="rounded-xl" list="extra-presets" placeholder="항목" disabled={!canWrite} value={e.name} onChange={(ev) => setExtras(extras.map((x, j) => (j === i ? { ...x, name: ev.target.value } : x)))} />
-              <Input className="rounded-xl" placeholder="금액" disabled={!canWrite} value={e.amount} onChange={(ev) => setExtras(extras.map((x, j) => (j === i ? { ...x, amount: ev.target.value } : x)))} />
+              <Input className="rounded-xl" placeholder="금액(공급가)" disabled={!canWrite} value={e.amount} onChange={(ev) => setExtras(extras.map((x, j) => (j === i ? { ...x, amount: ev.target.value } : x)))} />
+              <div className="flex gap-1">
+                <Input className="rounded-xl" placeholder="부가세" disabled={!canWrite} value={e.vat} onChange={(ev) => setExtras(extras.map((x, j) => (j === i ? { ...x, vat: ev.target.value } : x)))} />
+                {canWrite && <Button type="button" variant="outline" className="shrink-0 rounded-xl px-2 text-xs" title="금액의 10%" onClick={() => setExtras(extras.map((x, j) => (j === i ? { ...x, vat: String(Math.round(num(x.amount) * 0.1)) } : x)))}>10%</Button>}
+              </div>
               <Input className="rounded-xl" type="month" disabled={!canWrite} value={e.month} onChange={(ev) => setExtras(extras.map((x, j) => (j === i ? { ...x, month: ev.target.value } : x)))} />
               {canWrite && <Button variant="ghost" className="rounded-xl text-red-600" onClick={() => setExtras(extras.filter((_, j) => j !== i))}>삭제</Button>}
             </div>
           ))}
           <datalist id="extra-presets">{o?.extra_presets.map((p) => <option key={p} value={p} />)}</datalist>
-          {canWrite && <Button size="sm" variant="outline" className="rounded-xl" onClick={() => setExtras([...extras, { name: "", amount: "", month: "" }])}><Plus className="mr-1 h-4 w-4" /> 추가 비용</Button>}
+          {canWrite && <Button size="sm" variant="outline" className="rounded-xl" onClick={() => setExtras([...extras, { name: "", amount: "", vat: "", month: "" }])}><Plus className="mr-1 h-4 w-4" /> 추가 비용</Button>}
           <p className="text-sm">결제 금액 = 기본 {won(base)} + 추가 {won(extraTotal)} = <b>{won(base + extraTotal)}</b></p>
         </div>
         {canWrite && <div className="flex justify-end"><Button className="rounded-xl" onClick={save} disabled={write.isPending}>저장</Button></div>}

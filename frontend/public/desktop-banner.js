@@ -2,7 +2,7 @@
  * "데스크탑 앱에서 열기" 배너 — hcms 웹(및 연동 사이트)의 공통 레이아웃에 넣는다.
  *   <script src="/desktop-banner.js" defer></script>
  *
- * 보이는 조건: Mac 브라우저 · HCMS 데스크탑 앱 밖 · 최근 14일 안에 닫지 않음
+ * 보이는 조건: Mac·Windows PC 브라우저 · HCMS 데스크탑 앱 밖 · 최근 14일 안에 닫지 않음
  * 동작: [앱에서 열기] → hankyeul:// 딥링크로 지금 보는 화면을 데스크탑 앱에서 연다.
  *       2.5초 안에 앱이 열리지 않으면 설치 안내로 바뀐다.
  * 페이지 스타일과 섞이지 않도록 Shadow DOM 안에 그린다.
@@ -23,9 +23,11 @@
   var WAIT_MS = 2500
 
   var ua = navigator.userAgent
+  // iPad 는 Mac 처럼 보이므로 터치 지원으로 걸러낸다
   var isMac = /Macintosh|Mac OS X/.test(ua) && !(navigator.maxTouchPoints > 1)
+  var isWindows = /Windows NT/.test(ua)
   var site = SITES[location.hostname]
-  if (!isMac || /HCMSDesktop\//.test(ua) || !site) return
+  if (!(isMac || isWindows) || /HCMSDesktop\//.test(ua) || !site) return
   if (SKIP_PATHS.some(function (path) { return location.pathname.indexOf(path) === 0 })) return
   try {
     var dismissedAt = Number(localStorage.getItem(DISMISS_KEY) || 0)
@@ -41,7 +43,7 @@
     'position:fixed;z-index:2147483000;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);' +
     'display:flex;align-items:center;gap:12px;max-width:calc(100vw - 32px);padding:10px 10px 10px 14px;' +
     'border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);' +
-    'box-shadow:0 8px 28px rgba(11,35,80,.18);font:14px/1.4 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif}' +
+    'box-shadow:0 8px 28px rgba(11,35,80,.18);font:14px/1.4 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Segoe UI","Malgun Gothic",sans-serif}' +
     '@media (prefers-color-scheme:dark){.bar{--bg:#1b2130;--fg:#e6e9f0;--muted:#9aa3b5;--line:#2f3748;--accent:#6f9ee8;--accent-fg:#0d1626}}' +
     'svg{flex:none;width:26px;height:26px}svg path{fill:var(--accent)}svg .outline{fill:none;stroke:var(--accent);stroke-width:1.2}' +
     '.text{min-width:0}.title{font-weight:600}.sub{color:var(--muted);font-size:12px}' +

@@ -21,7 +21,7 @@ import { type EstimateDetail, useSalesMutation } from "@/lib/staff-sales";
 
 export const PROJECT_TYPES: [string, string][] = [
   ["1", "웹사이트"], ["2", "모바일앱"], ["3", "웹앱"], ["4", "웹+앱"], ["5", "도메인"], ["6", "보안서버"], ["7", "쇼핑몰"], ["8", "운영"],
-  ["9", "유지보수"], ["10", "서버관리"], ["11", "서버마이그레이션"], ["12", "호스팅"], ["13", "개발구독"], ["15", "유지보수구독"], ["16", "FDE"],
+  ["9", "유지보수"], ["10", "서버관리"], ["11", "서버마이그레이션"], ["12", "호스팅"], ["13", "개발구독"], ["15", "유지보수구독"], ["16", "FDE"], ["17", "이메일호스팅"],
 ];
 export const UNITS = ["식", "페이지", "개월", "시간", "일", "개", "건", "회", "년", "명"];
 // 항목 분류 — 기존 견적에서 많이 쓴 순. 목록에 없으면 "직접 입력"으로 적는다.
@@ -100,19 +100,22 @@ type Row = {
   unit: string;
   unit_price: string;
   is_separate: boolean;
+  is_free: boolean; // 무상: 단가는 보이고 합계에서 빠진다(별도와 함께 고를 수 없음)
   remarks: string;
 };
 
 let rowSeq = 0;
 const newRow = (p: Partial<Row> = {}): Row => ({
-  key: `n${++rowSeq}`, category: "", item_name: "", specification: "", quantity: "1", unit: "식", unit_price: "", is_separate: false, remarks: "", ...p,
+  key: `n${++rowSeq}`, category: "", item_name: "", specification: "", quantity: "1", unit: "식", unit_price: "", is_separate: false, is_free: false, remarks: "", ...p,
 });
 const n = (v: string) => Number(String(v).replace(/,/g, "")) || 0;
 const won = (v: number) => `${v.toLocaleString("ko-KR")}원`;
 
-/** 금액 계산 — 서버 services/estimate_calc.amounts 와 같다(별도 항목 0, 세율 비면 0). */
+const excluded = (r: Row) => r.is_separate || r.is_free;
+
+/** 금액 계산 — 서버 services/estimate_calc.amounts 와 같다(별도·무상 항목 0, 세율 비면 0). */
 function calc(rows: Row[], v: Record<string, string>) {
-  const subtotal = rows.reduce((s, r) => s + (r.is_separate ? 0 : n(r.quantity) * n(r.unit_price)), 0);
+  const subtotal = rows.reduce((s, r) => s + (excluded(r) ? 0 : n(r.quantity) * n(r.unit_price)), 0);
   let discount = 0;
   if (v.discount_type === "1" && v.discount_rate) discount = Math.trunc(subtotal * (n(v.discount_rate) / 100));
   else if (v.discount_type === "2" && v.discount_amount) discount = n(v.discount_amount);
@@ -135,7 +138,7 @@ export function EstimateEditor({ detail, onDone }: { detail: EstimateDetail | nu
   const [v, setV] = useState<Record<string, string>>(initialValues);
   const [rows, setRows] = useState<Row[]>(() =>
     detail?.items.length
-      ? detail.items.map((i) => newRow({ seq: i.seq, category: i.category ?? "", item_name: i.item_name, specification: i.specification ?? "", quantity: String(i.quantity), unit: i.unit || "식", unit_price: String(i.unit_price), is_separate: i.is_separate, remarks: i.remarks ?? "" }))
+      ? detail.items.map((i) => newRow({ seq: i.seq, category: i.category ?? "", item_name: i.item_name, specification: i.specification ?? "", quantity: String(i.quantity), unit: i.unit || "식", unit_price: String(i.unit_price), is_separate: i.is_separate, is_free: !!i.is_free, remarks: i.remarks ?? "" }))
       : [newRow()],
   );
   const [dirty, setDirty] = useState(false);
@@ -209,7 +212,7 @@ export function EstimateEditor({ detail, onDone }: { detail: EstimateDetail | nu
     }
     const items = usedRows.map((r) => ({
       seq: r.seq ?? null, category: r.category || null, item_name: r.item_name.trim(), specification: r.specification || null,
-      quantity: n(r.quantity), unit: r.unit || "식", unit_price: n(r.unit_price), is_separate: r.is_separate, remarks: r.remarks || null,
+      quantity: n(r.quantity), unit: r.unit || "식", unit_price: n(r.unit_price), is_separate: r.is_separate, is_free: r.is_free, remarks: r.remarks || null,
     }));
     setSaving(true);
     try {
@@ -284,7 +287,7 @@ export function EstimateEditor({ detail, onDone }: { detail: EstimateDetail | nu
 
           <FormSection
             title={`견적 항목 (${usedRows.length})`}
-            description="표에서 바로 입력합니다. Enter 로 다음 칸, 마지막 칸에서 Enter 면 새 행. '별도'는 합계에서 빠집니다."
+            description="표에서 바로 입력합니다. Enter 로 다음 칸, 마지막 칸에서 Enter 면 새 행. '별도'·'무상'은 합계에서 빠집니다(무상은 단가가 보입니다)."
             aside={
               <div className="flex gap-1">
                 <Button type="button" size="sm" variant="outline" className="rounded-xl border-indigo-200 text-indigo-700 hover:bg-indigo-50" onClick={() => setAiOpen(true)}><Sparkles className="mr-1 h-4 w-4" /> AI 제안</Button>
@@ -296,7 +299,7 @@ export function EstimateEditor({ detail, onDone }: { detail: EstimateDetail | nu
             <div className="-mx-5 overflow-x-auto px-5">
               <table className="w-full min-w-[720px] table-fixed text-sm">
                 <colgroup>
-                  <col className="w-24" /><col /><col className="w-16" /><col className="w-[88px]" /><col className="w-28" /><col className="w-24" /><col className="w-10" /><col className="w-[104px]" />
+                  <col className="w-24" /><col /><col className="w-16" /><col className="w-[88px]" /><col className="w-28" /><col className="w-24" /><col className="w-16" /><col className="w-[104px]" />
                 </colgroup>
                 <thead className="text-xs text-muted-foreground">
                   <tr className="border-b">
@@ -306,7 +309,7 @@ export function EstimateEditor({ detail, onDone }: { detail: EstimateDetail | nu
                     <th className="py-2 pr-2 text-left font-medium">단위</th>
                     <th className="py-2 pr-2 text-right font-medium">단가</th>
                     <th className="py-2 pr-2 text-right font-medium">금액</th>
-                    <th className="py-2 text-center font-medium">별도</th>
+                    <th className="py-2 text-center font-medium">별도·무상</th>
                     <th className="py-2" />
                   </tr>
                 </thead>
@@ -324,7 +327,7 @@ export function EstimateEditor({ detail, onDone }: { detail: EstimateDetail | nu
                     const amount = n(r.quantity) * n(r.unit_price);
                     const bad = err(!r.item_name.trim() && !!n(r.unit_price));
                     return (
-                      <tr key={r.key} className={cn("align-top", r.is_separate && "bg-muted/30")}>
+                      <tr key={r.key} className={cn("align-top", excluded(r) && "bg-muted/30")}>
                         <td className="py-1.5 pr-2"><PresetSelect label="분류" value={r.category} options={CATEGORIES} placeholder="선택" onChange={(c) => setRow(r.key, { category: c })} /></td>
                         <td className="space-y-1 py-1.5 pr-2">
                           <Input data-cell ref={i === rows.length - 1 ? lastInput : undefined} className={cn("h-9 rounded-lg", bad && "border-red-400")} value={r.item_name} onChange={(e) => setRow(r.key, { item_name: e.target.value })} placeholder="항목명" />
@@ -335,8 +338,13 @@ export function EstimateEditor({ detail, onDone }: { detail: EstimateDetail | nu
                           <PresetSelect label="단위" value={r.unit} options={UNITS} onChange={(u) => setRow(r.key, { unit: u })} />
                         </td>
                         <td className="py-1.5 pr-2"><MoneyInput data-cell className="h-9 rounded-lg" suffix="" value={r.unit_price} onChange={(d) => setRow(r.key, { unit_price: d })} /></td>
-                        <td className={cn("py-1.5 pr-2 pt-3.5 text-right tabular-nums", r.is_separate && "text-muted-foreground line-through")}>{amount.toLocaleString("ko-KR")}</td>
-                        <td className="py-1.5 pt-3 text-center"><Checkbox checked={r.is_separate} onCheckedChange={(c) => setRow(r.key, { is_separate: c === true })} aria-label="금액 별도" /></td>
+                        <td className={cn("py-1.5 pr-2 pt-3.5 text-right tabular-nums", r.is_separate && "text-muted-foreground line-through", r.is_free && "text-emerald-700")}>{r.is_free ? "무상" : amount.toLocaleString("ko-KR")}</td>
+                        <td className="py-1.5 pt-2.5">
+                          <div className="flex flex-col items-start gap-1 text-xs">
+                            <label className="flex items-center gap-1"><Checkbox checked={r.is_separate} onCheckedChange={(c) => setRow(r.key, { is_separate: c === true, is_free: false })} aria-label="금액 별도" /> 별도</label>
+                            <label className="flex items-center gap-1"><Checkbox checked={r.is_free} onCheckedChange={(c) => setRow(r.key, { is_free: c === true, is_separate: false })} aria-label="무상" /> 무상</label>
+                          </div>
+                        </td>
                         <td className="py-1.5">
                           <div className="flex justify-end">
                             <button type="button" className="rounded p-1.5 text-muted-foreground hover:bg-muted disabled:opacity-30" disabled={i === 0} onClick={() => move(i, -1)} aria-label="위로"><ArrowUp className="h-3.5 w-3.5" /></button>
@@ -487,12 +495,12 @@ export function EstimateEditor({ detail, onDone }: { detail: EstimateDetail | nu
           <Card className="rounded-2xl">
             <CardContent className="space-y-2 p-5">
               <h2 className="pb-1 text-sm font-semibold">금액 요약</h2>
-              <SummaryRow label={`소계 (${usedRows.filter((r) => !r.is_separate).length}개 항목)`} value={won(sums.subtotal)} />
+              <SummaryRow label={`소계 (${usedRows.filter((r) => !excluded(r)).length}개 항목)`} value={won(sums.subtotal)} />
               {sums.discount > 0 && <SummaryRow label="할인" value={`-${won(sums.discount)}`} tone="text-red-600" />}
               {sums.discount > 0 && <SummaryRow label="공급가" value={won(sums.discounted)} />}
               <SummaryRow label={`부가세 ${v.tax_rate ? `${v.tax_rate}%` : "없음"}`} value={won(sums.tax)} />
               <SummaryRow label="총액" value={won(sums.total)} strong tone="text-indigo-700" />
-              {usedRows.some((r) => r.is_separate) && <p className="text-[11px] text-muted-foreground">별도 항목 {usedRows.filter((r) => r.is_separate).length}개는 합계에서 빠집니다.</p>}
+              {usedRows.some(excluded) && <p className="text-[11px] text-muted-foreground">{[["별도", usedRows.filter((r) => r.is_separate).length], ["무상", usedRows.filter((r) => r.is_free).length]].filter(([, c]) => c).map(([l, c]) => `${l} 항목 ${c}개`).join(", ")}는 합계에서 빠집니다.</p>}
             </CardContent>
           </Card>
           <Card className="rounded-2xl">

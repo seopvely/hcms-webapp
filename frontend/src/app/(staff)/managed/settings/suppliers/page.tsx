@@ -1,6 +1,7 @@
 "use client";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { Building2, Pencil, Plus, Search, ShieldAlert, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -21,12 +22,19 @@ type Draft = { id?: number; name: string; business_number: string };
 // 매입 공급자 — 매입 세금계산서 폼의 "공급자 선택" 후보(purchase_supplier). 매입을 저장할 때도 자동으로 쌓인다.
 // 계산서에는 상호·번호가 글자로 저장되므로 여기서 고치거나 지워도 기존 계산서는 바뀌지 않는다. 세금계산서처럼 관리자 전용.
 export default function SuppliersPage() {
+  return <Suspense fallback={<TableSkeleton />}><Suppliers /></Suspense>;
+}
+
+function Suppliers() {
+  const search = useSearchParams();
   const setPageTitle = useNavigationStore((s) => s.setPageTitle);
   const { data: me, isLoading: meLoading } = useStaffMe();
   const [q, setQ] = useState("");
   const [keyword, setKeyword] = useState("");
   const { data, isLoading } = useStaffGet<Data>(["tax", "suppliers"], me?.is_admin ? "/tax/suppliers" : null, { q });
-  const [editing, setEditing] = useState<Draft | null>(null);
+  // 매입 폼의 사진 판독에서 "목록에 없음" 링크로 오면(?name=&no=) 추가 칸을 채워서 연다
+  const [editing, setEditing] = useState<Draft | null>(() =>
+    search.get("no") || search.get("name") ? { name: search.get("name") ?? "", business_number: search.get("no") ?? "" } : null);
   useEffect(() => {
     setPageTitle("매입 공급자");
   }, [setPageTitle]);

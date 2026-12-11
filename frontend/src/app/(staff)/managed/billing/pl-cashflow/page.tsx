@@ -23,7 +23,7 @@ type Data = {
   latest_balance: { amount: number; from: string } | null; snapshots: Snapshot[];
 };
 
-const PL_ROWS: [keyof PL, string][] = [["sales_actual", "매출 실적"], ["purchase_actual", "매입 실적(계산서)"], ["outsourcing_paid", "외주 지급"], ["tithe", "십일조"], ["profit", "이익"]];
+const PL_ROWS: [keyof PL, string][] = [["sales_actual", "매출 실적"], ["purchase_actual", "매입 실적(계산서)"], ["outsourcing_paid", "외주 지급"], ["tithe", "십일조((매출−매입−외주)×10%)"], ["profit", "이익"]];
 const CASH_ROWS: [keyof Cash, string][] = [["in", "유입(입금)"], ["out_purchase", "매입 지출"], ["out_outsourcing", "외주 지급"], ["net", "순흐름"], ["cumulative", "연초 대비 누적"], ["balance_est", "추정 잔액"]];
 
 const signCls = (v: number | null | undefined) => (v === null || v === undefined ? "" : v < 0 ? "text-red-600" : "");

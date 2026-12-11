@@ -383,7 +383,7 @@ function EstimateDetailContent() {
                       <TableCell className="pl-6 text-sm">{item.name}</TableCell>
                       <TableCell className="text-center text-sm">{item.quantity}{item.unit}</TableCell>
                       <TableCell className="text-right text-sm">{item.is_separate ? <span className="text-muted-foreground">-</span> : formatAmount(item.unit_price)}</TableCell>
-                      <TableCell className="text-right pr-6 text-sm font-medium">{item.is_separate ? <span className="inline-flex items-center rounded-md bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground">별도</span> : formatAmount(item.amount)}</TableCell>
+                      <TableCell className="text-right pr-6 text-sm font-medium">{item.is_free ? <span className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">무상</span> : item.is_separate ? <span className="inline-flex items-center rounded-md bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground">별도</span> : formatAmount(item.amount)}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -395,7 +395,7 @@ function EstimateDetailContent() {
         <Card className="rounded-2xl">
           <CardContent className="p-4 space-y-2">
             <div className="flex items-center justify-between text-sm"><span className="text-muted-foreground">소계</span><span>{formatAmount(data.subtotal)}원</span></div>
-            {data.separate_item_count > 0 && <div className="text-right text-xs text-muted-foreground -mt-1">별도 항목 {data.separate_item_count}건 제외</div>}
+            {(data.separate_item_count > 0 || !!data.free_item_count) && <div className="text-right text-xs text-muted-foreground -mt-1">{[data.separate_item_count > 0 && `별도 항목 ${data.separate_item_count}건`, !!data.free_item_count && `무상 항목 ${data.free_item_count}건`].filter(Boolean).join(", ")} 제외</div>}
             {data.discount > 0 && <div className="flex items-center justify-between text-sm"><span className="text-muted-foreground">할인{data.discount_description ? ` (${data.discount_description})` : ""}</span><span className="text-red-500">-{formatAmount(data.discount)}원</span></div>}
             <div className="flex items-center justify-between text-sm"><span className="text-muted-foreground">부가세 (VAT)</span><span>{formatAmount(data.tax)}원</span></div>
             <Separator />

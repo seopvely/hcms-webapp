@@ -9,9 +9,12 @@ export function SafeHtml({ html, className }: { html: string | null | undefined;
     () => (typeof window === "undefined" ? "" : DOMPurify.sanitize(html || "", { ADD_ATTR: ["target"] })),
     [html]
   );
+  // 태그 없는 평문(메일·cms·고객 입력 등)은 \n 줄바꿈을 그대로 보여준다. HTML 은 태그 사이 개행이 서식용이라 적용하지 않는다.
+  const plain = !/<[a-z][\s\S]*>/i.test(html || "");
   return (
     <div
       className={cn(
+        plain && "whitespace-pre-wrap",
         "break-words text-sm leading-relaxed [&_a]:text-blue-600 [&_a]:underline [&_img]:max-w-full [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-1 [&_table]:border [&_td]:border [&_td]:px-2 [&_ul]:list-disc [&_ul]:pl-5",
         className
       )}

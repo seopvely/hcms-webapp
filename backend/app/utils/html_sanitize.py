@@ -1,4 +1,5 @@
 """HTML 허용목록 정화 (저장형 XSS 방지). 요청·댓글·문의 등 사용자 입력 HTML 을 저장·표시 전에 거친다."""
+import html
 import re
 
 import nh3
@@ -29,6 +30,22 @@ def sanitize_html(value: str | None) -> str:
         url_schemes=_URL_SCHEMES,
         link_rel="noopener noreferrer",
     )
+
+
+def html_to_multiline_text(value: str | None) -> str:
+    """textarea 미리 채우기용 평문. 블록·<br> 경계를 줄바꿈으로 살리고 빈 줄은 하나까지만 둔다."""
+    src = value or ""
+    if not re.search(r"<[a-z][\s\S]*>", src, flags=re.I):
+        # 이미 평문(\n 줄바꿈)인 내용은 줄바꿈만 정리
+        lines = [ln.rstrip() for ln in src.replace("\r\n", "\n").split("\n")]
+    else:
+        src = re.sub(r"\s*\n\s*", " ", src)  # HTML 소스의 서식용 개행은 의미 없음
+        src = re.sub(r"<br\b[^>]*>", "\n", src, flags=re.I)
+        src = re.sub(r"</(p|div|li|h[1-6]|tr|blockquote|pre)\s*>", "\n", src, flags=re.I)
+        text = html.unescape(nh3.clean(src, tags=set())).replace("\xa0", " ")
+        lines = [re.sub(r"[ \t]+", " ", ln).strip() for ln in text.split("\n")]
+    out = re.sub(r"\n{3,}", "\n\n", "\n".join(lines))
+    return out.strip()
 
 
 def html_to_text(value: str | None, limit: int | None = None) -> str:

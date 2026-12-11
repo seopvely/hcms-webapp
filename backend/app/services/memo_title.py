@@ -87,15 +87,18 @@ def is_image(filename: str) -> bool:
 
 
 def _encode_image(path: str) -> tuple[str, str] | None:
-    """원본을 열어 회전 보정·축소한 JPEG(base64). HEIC 도 연다."""
+    """저장된 첨부를 열어 encode_image. 경로가 허용 범위 밖이면 None."""
+    real = resolve_media_path(path)
+    return encode_image(real) if real else None
+
+
+def encode_image(src) -> tuple[str, str]:
+    """이미지(경로 또는 파일 객체)를 회전 보정·축소한 JPEG(base64). HEIC 도 연다."""
     from PIL import Image, ImageOps
     from pillow_heif import register_heif_opener
 
     register_heif_opener()
-    real = resolve_media_path(path)
-    if not real:
-        return None
-    with Image.open(real) as im:
+    with Image.open(src) as im:
         im.seek(0)
         im = ImageOps.exif_transpose(im)
         if im.mode not in ("RGB", "L"):

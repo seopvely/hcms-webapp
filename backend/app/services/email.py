@@ -4,6 +4,7 @@ import logging
 import threading
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
+from email.utils import formataddr
 from typing import Optional
 from sqlalchemy.orm import Session
 
@@ -17,6 +18,8 @@ SMTP_HOST = "localhost"
 SMTP_PORT = 25
 FROM_EMAIL = "no-reply@hankyeul.com"
 FROM_NAME = "HCMS 고객관리시스템"
+# 이름만 RFC 2047 인코딩 — f"{이름} <주소>" 를 통째로 넣으면 주소까지 인코딩돼 MTA 가 @호스트를 붙인다
+FROM_HEADER = formataddr((FROM_NAME, FROM_EMAIL), "utf-8")
 
 
 def get_agent_emails(db: Session) -> list[str]:
@@ -31,7 +34,7 @@ def get_agent_emails(db: Session) -> list[str]:
 def send_email_sync(to_emails: list[str], subject: str, html_body: str) -> None:
     """발송 결과를 호출자가 기록해야 할 때(테스트 발송 등) — 실패 시 예외."""
     msg = MIMEMultipart("alternative")
-    msg["From"] = f"{FROM_NAME} <{FROM_EMAIL}>"
+    msg["From"] = FROM_HEADER
     msg["To"] = ", ".join(to_emails)
     msg["Subject"] = subject
     msg.attach(MIMEText(html_body, "html", "utf-8"))
@@ -44,7 +47,7 @@ def _send_email(to_emails: list[str], subject: str, html_body: str):
         return
     try:
         msg = MIMEMultipart("alternative")
-        msg["From"] = f"{FROM_NAME} <{FROM_EMAIL}>"
+        msg["From"] = FROM_HEADER
         msg["To"] = ", ".join(to_emails)
         msg["Subject"] = subject
         msg.attach(MIMEText(html_body, "html", "utf-8"))
@@ -352,3 +355,137 @@ def notify_staff_contract_event(to_emails, contract_id, title, number, label, ac
         f"계약서가 {label} 처리되었습니다", items,
         open_link(f"/managed/contract/{contract_id}/", settings.STAFF_BASE_URL), "계약서 확인하기",
     ))
+
+
+def send_wealthreach_invite(to_email, company_name, invite_url, expires_label):
+    """WealthReach 첫 관리자 초대 메일(incident-hub JOB-2026-10-24-020) — 실패하면 예외(호출자가 다음에 새 링크 발급).
+
+    invite_url 은 토큰이 든 1회용 링크라 open_link 로 감싸지 않고, 로그에도 남기지 않는다.
+    """
+    esc = html.escape
+    body = _build_html(
+        "WealthReach 계정 초대",
+        [("회사", esc(company_name or "")),
+         ("초대받은 이메일", esc(to_email)),
+         ("가입 방법", f"아래 버튼을 눌러 <b>이 이메일({esc(to_email)})과 같은 주소로</b> WealthReach 에 로그인하거나 "
+                    "계정을 만든 뒤 초대를 수락하세요. 다른 이메일로 로그인하면 수락되지 않습니다."),
+         ("주의", "<b>'회원가입(조직 만들기)'은 쓰지 마세요.</b> 회사가 하나 더 만들어집니다. "
+                "회사와 요금제는 한결랩이 이미 준비해 두었습니다."),
+         ("링크 만료", esc(expires_label or "-")),
+         ("안내", "링크는 한 번만 쓸 수 있고, 다시 보내면 이전 링크는 바로 쓸 수 없게 됩니다.")],
+        esc(invite_url, quote=True), "초대 수락하기",
+    )
+    send_email_sync([to_email], "[한결랩] WealthReach 계정 초대", body)
+
+
+def send_createsite_invite(to_email, site_name, setup_url, expires_label):
+    """createsite 고객 계정 비밀번호 설정 메일(incident-hub JOB-2026-10-24-031) — 실패하면 예외(호출자가 다음에 새 링크 발급).
+
+    setup_url 은 토큰이 든 1회용 링크(#token=)라 open_link 로 감싸지 않고, 로그에도 남기지 않는다.
+    """
+    esc = html.escape
+    body = _build_html(
+        "사이트 관리 계정 안내",
+        [("사이트", esc(site_name or "")),
+         ("계정 이메일", esc(to_email)),
+         ("설정 방법", "아래 버튼을 눌러 비밀번호를 정하면 이 이메일로 사이트 관리 화면(createsite)에 로그인할 수 있습니다."),
+         ("링크 만료", esc(expires_label or "-")),
+         ("안내", "링크는 한 번만 쓸 수 있고, 다시 보내면 이전 링크는 바로 쓸 수 없게 됩니다.")],
+        esc(setup_url, quote=True), "비밀번호 설정하기",
+    )
+    send_email_sync([to_email], "[한결랩] 사이트 관리 계정 비밀번호 설정", body)
+
+
+def send_ti_invite(to_email, company_name, setup_url, expires_label):
+    """TI(crawling.hankyeul.com) 고객사 관리자 비밀번호 설정 메일(incident-hub JOB-2026-10-25-009) — 실패하면 예외
+    (호출자가 다음에 새 링크 발급).
+
+    setup_url 은 토큰이 든 1회용 링크(#token=)라 open_link 로 감싸지 않고, 로그에도 남기지 않는다.
+    """
+    esc = html.escape
+    body = _build_html(
+        "TI(시장정보 수집 콘솔) 계정 안내",
+        [("고객사", esc(company_name or "")),
+         ("계정 이메일", esc(to_email)),
+         ("설정 방법", "아래 버튼을 눌러 비밀번호를 정하면 이 이메일로 TI 콘솔(crawling.hankyeul.com)에 로그인할 수 있습니다."),
+         ("링크 만료", esc(expires_label or "-")),
+         ("안내", "링크는 한 번만 쓸 수 있고, 다시 보내면 이전 링크는 바로 쓸 수 없게 됩니다.")],
+        esc(setup_url, quote=True), "비밀번호 설정하기",
+    )
+    send_email_sync([to_email], "[한결랩] TI 계정 비밀번호 설정", body)
+
+
+def _build_sections_html(title: str, items: list[tuple[str, str]], sections: list[dict]) -> str:
+    """_build_html 과 같은 틀(머리 색·폰트·푸터)에 서비스별 칸을 여러 개 넣는다(온보딩 통합 안내 메일).
+
+    sections 의 값은 호출자가 이미 이스케이프한 HTML 이다: name, desc, button_url·button_text(링크) 또는 login_url,
+    expires(만료 문구, 선택), note(선택)."""
+    rows = ""
+    for label, value in items:
+        rows += f"""
+        <tr>
+            <td style="padding: 8px 12px; border-bottom: 1px solid #eee; color: #666; font-weight: bold; width: 120px;">{label}</td>
+            <td style="padding: 8px 12px; border-bottom: 1px solid #eee; color: #333;">{value}</td>
+        </tr>"""
+    blocks = ""
+    for s in sections:
+        if s.get("button_url"):
+            action = (f'<a href="{s["button_url"]}" style="display: inline-block; padding: 10px 20px; background: #667eea; '
+                      f'color: white; text-decoration: none; border-radius: 8px; font-weight: bold;">{s["button_text"]}</a>')
+        else:
+            action = (f'<span style="color: #666;">로그인 주소:</span> '
+                      f'<a href="{s["login_url"]}" style="color: #4f46e5;">{s["login_url"]}</a>')
+        extra = ""
+        if s.get("expires"):
+            extra += f'<div style="margin-top: 8px; color: #999; font-size: 12px;">링크 만료: {s["expires"]}</div>'
+        if s.get("note"):
+            extra += f'<div style="margin-top: 4px; color: #999; font-size: 12px;">{s["note"]}</div>'
+        blocks += f"""
+            <div style="margin-top: 20px; padding: 16px; border: 1px solid #e5e7eb; border-radius: 10px;">
+                <div style="font-weight: bold; color: #333; font-size: 15px;">{s["name"]}</div>
+                <div style="margin-top: 4px; color: #666; font-size: 13px;">{s["desc"]}</div>
+                <div style="margin-top: 12px;">{action}</div>{extra}
+            </div>"""
+    return f"""
+    <div style="max-width: 600px; margin: 0 auto; font-family: 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;">
+        <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 24px; border-radius: 12px 12px 0 0;">
+            <h2 style="color: white; margin: 0; font-size: 18px;">{title}</h2>
+        </div>
+        <div style="background: white; padding: 24px; border: 1px solid #e5e7eb; border-top: none;">
+            <table style="width: 100%; border-collapse: collapse;">{rows}</table>{blocks}
+        </div>
+        <div style="padding: 16px; text-align: center; color: #999; font-size: 12px;">본 메일은 HCMS 고객관리시스템에서 자동 발송되었습니다.</div>
+    </div>
+    """
+
+
+def send_onboarding_welcome(to_email, customer_name, company_name, site_url, sections):
+    """온보딩 13단계 통합 안내 메일(incident-hub JOB-2026-10-26-003) — 사이트 주소 + 서비스별 링크·로그인 주소를 1통에.
+    동기 발송, 실패하면 예외(호출자가 다음에 모든 링크를 새로 발급).
+
+    sections: [{name, desc, url(1회용 링크) 또는 login_url, button_text, expires(만료 문구)}] — 값은 여기서 이스케이프한다.
+    url 은 토큰이 든 1회용 링크라 open_link 로 감싸지 않고 로그에도 남기지 않는다. 비밀번호는 넣지 않는다.
+    """
+    esc = html.escape
+    blocks = []
+    for s in sections:
+        b = {"name": esc(s.get("name") or ""), "desc": esc(s.get("desc") or "")}
+        if s.get("url"):
+            b["button_url"] = esc(s["url"], quote=True)
+            b["button_text"] = esc(s.get("button_text") or "열기")
+            b["expires"] = esc(s.get("expires") or "") or None
+            extra = esc(s.get("note") or "")
+            b["note"] = (f"{extra} · " if extra else "") + "링크는 한 번만 쓸 수 있고, 다시 보내면 이전 링크는 바로 쓸 수 없게 됩니다."
+        else:
+            b["login_url"] = esc(s.get("login_url") or "", quote=True)
+            b["note"] = esc(s.get("note") or "") or None
+        blocks.append(b)
+    body = _build_sections_html(
+        f"{esc(customer_name or '고객')}님, 한결랩 서비스 이용 안내",
+        [("회사", esc(company_name or "")),
+         ("사이트", f'<a href="{esc(site_url or "", quote=True)}" style="color: #4f46e5;">{esc(site_url or "")}</a>'),
+         ("받는 이메일", esc(to_email)),
+         ("안내", "아래 서비스마다 버튼을 눌러 비밀번호를 정하거나 초대를 수락하세요. 이미 쓰고 있는 서비스는 로그인 주소만 보내 드립니다.")],
+        blocks,
+    )
+    send_email_sync([to_email], "[한결랩] 서비스 이용 안내", body)

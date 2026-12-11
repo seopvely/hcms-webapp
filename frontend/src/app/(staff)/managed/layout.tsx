@@ -6,6 +6,7 @@ import { StaffSidebar } from "@/components/managed/staff-sidebar";
 import { StaffHeader } from "@/components/managed/staff-header";
 import { CommandPalette } from "@/components/managed/command-palette";
 import { ListHotkeys } from "@/components/managed/list-hotkeys";
+import { StaffImageLinks } from "@/components/managed/image-viewer";
 import { PageSpinner } from "@/components/common/page-spinner";
 import { ToastProvider } from "@/components/common/app-toast";
 import { NavigationSpinnerProvider } from "@/components/common/navigation-spinner";
@@ -48,6 +49,7 @@ export default function StaffLayout({ children }: { children: React.ReactNode })
           <StaffSidebar name={me.name || me.username} email={me.email} onLogout={logout} />
           <CommandPalette isAdmin={!!me.is_admin} onLogout={logout} />
           <ListHotkeys />
+          <StaffImageLinks />
           <div className="lg:pl-64">
             <StaffHeader />
             {/* 직원 화면 카드는 CardContent 가 여백을 직접 정한다 — Card 기본 py-6·gap-6 이 겹쳐 위아래가 비던 것을 없앤다 */}

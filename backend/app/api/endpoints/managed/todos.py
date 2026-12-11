@@ -18,7 +18,7 @@ from app.models.company import Company
 from app.models.customer import CustomAuthUser, Inditask, Managelist, Project
 from app.models.worktools import Todo, TodoComment, TodoFile
 from app.services import staff_auth
-from app.utils.html_sanitize import html_to_text
+from app.utils.html_sanitize import html_to_multiline_text
 from app.utils.media import delete_media, file_download_response, save_upload
 
 router = APIRouter(prefix="/todos", tags=["managed-todos"])
@@ -116,13 +116,13 @@ def prefill(managelist: int | None = None, inditask: int | None = None, db: Sess
     if managelist:
         m = db.query(Managelist).filter(Managelist.seq == managelist).first()
         if m:
-            body = html_to_text(m.contents or "").strip()
+            body = html_to_multiline_text(m.contents)
             return {"title": m.title or "", "content": f"{body}\n\n[유지보수 요청] {settings.PUBLIC_BASE_URL}/managed/maintenance/{m.seq}".strip(),
                     "due_date": _iso(getattr(m, "completion_date", None)), "company_id": m.company_id, "project_id": m.project_id, "tags": "유지보수"}
     if inditask:
         it = db.query(Inditask).filter(Inditask.seq == inditask).first()
         if it:
-            body = html_to_text(it.content or "").strip()
+            body = html_to_multiline_text(it.content)
             return {"title": it.title or "", "content": f"{body}\n\n[건별작업] {settings.PUBLIC_BASE_URL}/managed/tasks/{it.seq}".strip(),
                     "start_date": _iso(getattr(it, "work_date", None)), "due_date": _iso(getattr(it, "deadline", None)), "company_id": it.company_id,
                     "project_id": it.project_id, "assignee_id": getattr(it, "worker_id", None), "tags": "건별작업"}

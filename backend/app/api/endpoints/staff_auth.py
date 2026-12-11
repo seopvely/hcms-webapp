@@ -131,6 +131,35 @@ def mfa_verify(body: MfaVerifyRequest, request: Request, response: Response, db:
     return {"ok": True}
 
 
+class OtpLoginRequest(BaseModel):
+    login_id: str
+    code: str
+
+
+@router.post("/otp-login")
+def otp_login(body: OtpLoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+    """비밀번호 없이 이메일 + 인증앱 코드만으로 로그인한다(인증앱 등록을 마친 직원만).
+
+    잠금은 비밀번호 로그인과 같은 is_login_locked(계정 5회·IP 20회/15분) — 실패는 모두 target=email 로 남겨야 걸린다.
+    """
+    email = body.login_id.strip().lower()
+    if staff_auth.is_login_locked(db, email, staff_auth.client_ip(request)):
+        raise HTTPException(status_code=429, detail="로그인 실패가 많아 잠시 잠겼습니다. 15분 후 다시 시도해주세요.")
+
+    user = staff_auth.find_otp_staff(db, email)
+    step = staff_auth.verify_totp(user.totp_secret, body.code, user.totp_last_step) if user else None
+    if step is not None and not staff_auth.claim_totp_step(db, user.id, step):
+        step = None  # 같은 코드가 방금 다른 곳(cms 포함)에서 쓰였다
+    if step is None:
+        # 계정 없음·인증앱 미등록·코드 틀림을 구분하지 않는다(계정 존재 여부 노출 방지)
+        staff_auth.audit(db, request, "mfa_fail" if user else "login_fail", user_id=user.id if user else None, target=email)
+        db.commit()
+        raise HTTPException(status_code=401, detail="아이디 또는 인증 코드가 올바르지 않습니다.")
+
+    _start_active_session(db, request, response, user, amr="otp")
+    return {"kind": "staff", "mfa_required": False}
+
+
 @router.post("/logout")
 def logout(request: Request, response: Response, db: Session = Depends(get_db)):
     row = staff_auth.find_session(db, request.cookies.get(STAFF_SESSION_COOKIE), staff_auth.STAGE_ACTIVE)

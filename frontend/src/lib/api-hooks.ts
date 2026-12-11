@@ -275,6 +275,7 @@ export interface EstimateLineItem {
   unit_price: number;
   amount: number;
   is_separate: boolean;
+  is_free?: boolean;
 }
 
 export interface EstimateContractInfo {
@@ -310,6 +311,7 @@ export interface EstimateDetail {
   items: EstimateLineItem[];
   subtotal: number;
   separate_item_count: number;
+  free_item_count?: number;
   discount: number;
   discount_description: string;
   tax: number;
@@ -470,6 +472,7 @@ export interface ProjectBoardProject {
   id: number;
   title: string;
   is_active: boolean;
+  stopped?: boolean; // 중지된 프로젝트 (새 글 등록·이동 불가)
   free_maint?: boolean; // 무상 유지보수 기간 (계약만료 후에도 이용 가능)
   contract_date: string | null;
   contract_termination_date: string | null;

@@ -326,7 +326,7 @@ def test_send(seq: int, request: Request, staff: CustomAuthUser = Depends(get_cu
     from email.mime.text import MIMEText
 
     from app.core.config import settings
-    from app.services.email import FROM_EMAIL, FROM_NAME, SMTP_HOST, SMTP_PORT
+    from app.services.email import FROM_EMAIL, FROM_HEADER, SMTP_HOST, SMTP_PORT
 
     a = _get(db, seq)
     if a.send_to_all_agents:
@@ -344,7 +344,7 @@ def test_send(seq: int, request: Request, staff: CustomAuthUser = Depends(get_cu
             f"안녕하세요,\n\n이것은 PACMS 알람 테스트 발송입니다.\n\n제목: {a.title}\n")
     body += f"알람 시점: {_when_label(a)}\n\n내용:\n{a.content}\n\n알람 상세: {open_link(f'/managed/alarm/{seq}/', settings.STAFF_BASE_URL)}\n"
     msg = MIMEMultipart()
-    msg["From"], msg["To"], msg["Subject"] = f"{FROM_NAME} <{FROM_EMAIL}>", ", ".join(emails), f"[PACMS 테스트 알람] {a.title}"
+    msg["From"], msg["To"], msg["Subject"] = FROM_HEADER, ", ".join(emails), f"[PACMS 테스트 알람] {a.title}"
     msg.attach(MIMEText(body, "plain", "utf-8"))
     paths = [a.attach_file] + [x.file for x in db.query(AlarmAttachment).filter(AlarmAttachment.alarm_id == seq)]
     for stored in paths:

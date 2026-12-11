@@ -97,6 +97,16 @@ export function useStaffAccounts(enabled: boolean) {
   });
 }
 
+export type StaffAccountCreate = StaffAccountUpdate & { username: string; email: string; password: string };
+
+export function useCreateStaffAccount() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (data: StaffAccountCreate): Promise<StaffAccount> => (await staffApi.post("/managed/staff", data)).data,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["staff", "accounts"] }),
+  });
+}
+
 export function useUpdateStaffAccount() {
   const queryClient = useQueryClient();
   return useMutation({

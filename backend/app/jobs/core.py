@@ -86,9 +86,9 @@ class JobContext:
         from email.mime.multipart import MIMEMultipart
         from email.mime.text import MIMEText
 
-        from app.services.email import FROM_EMAIL, FROM_NAME, SMTP_HOST, SMTP_PORT
+        from app.services.email import FROM_EMAIL, FROM_HEADER, SMTP_HOST, SMTP_PORT
         msg = MIMEMultipart()
-        msg["From"], msg["To"], msg["Subject"] = f"{FROM_NAME} <{FROM_EMAIL}>", ", ".join(to), subject
+        msg["From"], msg["To"], msg["Subject"] = FROM_HEADER, ", ".join(to), subject
         msg.attach(MIMEText(html, "html", "utf-8"))
         for p in attachments:
             with open(p, "rb") as fh:

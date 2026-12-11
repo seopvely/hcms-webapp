@@ -3,17 +3,18 @@ import { LoadFailed } from "@/components/managed/load-failed";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { Paperclip, Pencil, Trash2 } from "lucide-react";
+import { Coins, Paperclip, Pencil, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AppAlertDialog } from "@/components/common/app-alert-dialog";
 import { DetailSkeleton } from "@/components/common/loading-skeleton";
 import { useToast } from "@/components/common/app-toast";
 import { PageTransition } from "@/components/layout/page-transition";
-import { apiErrorDetail, fmtDate } from "@/components/managed/field";
+import { Field, apiErrorDetail, fmtDate } from "@/components/managed/field";
 import { type FieldSpec, FormGrid, toPayload, toValues } from "@/components/managed/form-grid";
 import { ReadOnlyNotice } from "@/components/managed/read-only-notice";
 import { CMS_BASE } from "@/components/managed/staff-nav";
@@ -25,7 +26,7 @@ import { useStaffGet, useStaffWrite } from "@/lib/staff-ops";
 import { useStaffMe } from "@/lib/staff-hooks";
 
 type Dict = Record<string, unknown>;
-const TYPES: [string, string][] = [["1", "웹사이트"], ["2", "모바일앱"], ["3", "웹앱"], ["4", "웹+앱"], ["5", "도메인"], ["6", "보안서버"], ["7", "쇼핑몰"], ["8", "운영"], ["9", "유지보수"], ["10", "서버관리"], ["11", "서버마이그레이션"], ["12", "호스팅"], ["13", "개발구독"], ["15", "유지보수구독"], ["16", "FDE"]];
+const TYPES: [string, string][] = [["1", "웹사이트"], ["2", "모바일앱"], ["3", "웹앱"], ["4", "웹+앱"], ["5", "도메인"], ["6", "보안서버"], ["7", "쇼핑몰"], ["8", "운영"], ["9", "유지보수"], ["10", "서버관리"], ["11", "서버마이그레이션"], ["12", "호스팅"], ["13", "개발구독"], ["15", "유지보수구독"], ["16", "FDE"], ["17", "이메일호스팅"]];
 const ROLES: [string, string][] = [["contract", "계약"], ["planning", "기획"], ["design", "디자인"], ["frontend", "프론트엔드"], ["backend", "백엔드"], ["maintenance", "유지보수"]];
 
 function useFields(): FieldSpec[] {
@@ -110,6 +111,8 @@ function ProjectView({ p }: { p: Dict }) {
   const write = useStaffWrite(["projects"]);
   const [editing, setEditing] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [chargeOpen, setChargeOpen] = useState(false);
+  const pc = p.point_cycle as PointCycle | null;
   const domainOptions = p.domain_options as { domain_id: number; url: string; selected: boolean; primary: boolean; end_date: string | null }[];
   const [selected, setSelected] = useState(() => domainOptions.filter((d) => d.selected).map((d) => `${d.domain_id}|${d.url}`));
   const [primary, setPrimary] = useState(() => { const d = domainOptions.find((x) => x.primary); return d ? `${d.domain_id}|${d.url}` : ""; });
@@ -214,6 +217,18 @@ function ProjectView({ p }: { p: Dict }) {
               <p className="text-muted-foreground">{p.is_opened ? `오픈 ${fmtDate(p.opened_at as string)} · ${p.opened_by ?? ""}` : "미오픈"}{p.sales_lead ? ` · 영업접수 ${(p.sales_lead as Dict).title}` : ""}</p>
               {(p.open_triggers as Dict[]).map((t, i) => <p key={i} className="text-xs text-muted-foreground">근거: {t.content as string} ({fmtDate(t.created_at as string)})</p>)}
             </CardContent></Card>
+            {pc && (
+              <Card className="rounded-2xl"><CardContent className="space-y-2 pt-5 pb-5 text-sm">
+                <div className="flex items-center justify-between">
+                  <h2 className="font-semibold">유지보수 포인트</h2>
+                  {Boolean(p.points_write_enabled) && pc.active && <Button size="sm" variant="outline" className="h-8 rounded-lg" onClick={() => setChargeOpen(true)}><Coins className="mr-1 h-4 w-4" /> 충전</Button>}
+                </div>
+                <p className="text-2xl font-bold">{pc.remaining}P <span className="text-sm font-normal text-muted-foreground">/ {pc.total}P 남음</span></p>
+                <p className="text-xs text-muted-foreground">이번 주기 {fmtDate(pc.start)} ~ {fmtDate(pc.end)} · 기본 {pc.base}P{pc.charged ? ` + 충전 ${pc.charged}P` : ""}</p>
+                {!pc.active && <p className="text-xs text-amber-700">계약 기간이 아니어서 충전할 수 없습니다.</p>}
+                <Link href="/managed/points" className="text-xs text-blue-600 hover:underline">포인트 장부</Link>
+              </CardContent></Card>
+            )}
             {(p.renewals as Dict[]).length > 0 && (
               <Card className="rounded-2xl"><CardContent className="space-y-1 pt-5 pb-5 text-sm">
                 <h2 className="font-semibold">유지보수 전환</h2>
@@ -223,9 +238,45 @@ function ProjectView({ p }: { p: Dict }) {
           </div>
         </div>
       </div>
+      {chargeOpen && <ChargeDialog projectId={p.seq as number} cycleEnd={pc?.end ?? null} onClose={() => setChargeOpen(false)} />}
       <AppAlertDialog open={deleteOpen} onOpenChange={setDeleteOpen} title="프로젝트 삭제" description="연결된 데이터(납부·요청·포인트 등)가 하나라도 있으면 삭제할 수 없습니다. 보통은 상태를 '중지'로 바꾸세요." confirmText="삭제" variant="destructive"
         onConfirm={async () => { if (await call({ url: `/projects/${p.seq}/delete` }, "삭제했습니다.")) router.replace("/managed/projects"); }} />
     </PageTransition>
+  );
+}
+
+type PointCycle = { start: string; end: string; base: number; charged: number; total: number; remaining: number; active: boolean };
+
+function ChargeDialog({ projectId, cycleEnd, onClose }: { projectId: number; cycleEnd: string | null; onClose: () => void }) {
+  const { toast } = useToast();
+  const write = useStaffWrite(["projects", "points"]);
+  const [points, setPoints] = useState("");
+  const [reason, setReason] = useState("");
+  const [password, setPassword] = useState("");
+  const save = async () => {
+    try {
+      await write.mutateAsync({ url: `/points/projects/${projectId}/charge`, body: { points: Number(points), reason, password } });
+      toast("success", `${Number(points)}P 충전했습니다.`);
+      onClose();
+    } catch (err) {
+      toast("error", apiErrorDetail(err, "충전에 실패했습니다."));
+    }
+  };
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="rounded-2xl sm:max-w-md">
+        <DialogHeader><DialogTitle>유지보수 포인트 충전</DialogTitle></DialogHeader>
+        <div className="space-y-3">
+          <Field label="충전 포인트"><Input type="number" min={1} className="rounded-xl" value={points} onChange={(e) => setPoints(e.target.value)} /></Field>
+          <Field label="사유 *"><Input className="rounded-xl" value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+          <Field label="본인 비밀번호"><Input type="password" autoComplete="current-password" className="rounded-xl" value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
+          <p className="text-xs text-muted-foreground">충전분은 이번 6개월 주기{cycleEnd ? `(~${fmtDate(cycleEnd)})` : ""}에만 더해지고 주기가 바뀌면 사라집니다. 기록은 수정할 수 없으니 잘못 충전했다면 포인트 장부에서 차감으로 정정하세요.</p>
+        </div>
+        <DialogFooter>
+          <Button className="rounded-xl" onClick={save} disabled={write.isPending || !(Number(points) > 0) || !reason.trim() || !password}>충전</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

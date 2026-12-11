@@ -234,6 +234,13 @@ def _validate(data: dict) -> None:
         raise HTTPException(status_code=400, detail="외주 형태가 올바르지 않습니다.")
     if "status" in data and data["status"] not in STATUS:
         raise HTTPException(status_code=400, detail="상태가 올바르지 않습니다.")
+    # NOT NULL 텍스트 컬럼: 빈 칸은 프론트가 null 로 보내므로 "" 로 저장
+    for k in ("description", "manager_name"):
+        if k in data and data[k] is None:
+            data[k] = ""
+    for k in ("vendor_id", "work_type", "start_date", "end_date", "status"):
+        if k in data and data[k] is None:
+            raise HTTPException(status_code=400, detail="외주업체·형태·기간·상태는 비울 수 없습니다.")
 
 
 @router.post("", dependencies=[WRITE])

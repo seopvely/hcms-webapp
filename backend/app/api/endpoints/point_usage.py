@@ -11,9 +11,8 @@ from app.core.deps import get_current_user
 from app.db.session import get_db
 from app.models.manager import Manager
 from app.models.customer import Project, PointHistory, Managelist, ManagelistComment, DevSubscription, MaintSubscription
-from app.utils.point_cycle import get_point_cycle
 from app.utils.free_maint import as_date, contract_active_q, free_maint_q, free_maint_state
-from app.services.points import cycle_used_points
+from app.services.points import cycle_used_points, project_point_cycle
 
 HAS_DATEUTIL = False
 try:
@@ -312,7 +311,7 @@ def get_point_usage(
 
     # 선택된 프로젝트(무상/유상)와 무관하게 선택 목록에는 항상 전체 프로젝트를 내려준다
     for project in active_projects:
-        proj_cycle = get_point_cycle(project)
+        proj_cycle = project_point_cycle(db, project)
         proj_total = proj_cycle["total_points"]
         proj_used = cycle_used_points(db, proj_cycle, project.seq)
         response["projects_with_balance"].append({
@@ -337,7 +336,7 @@ def get_point_usage(
         contract_end_date = contract_end.date() if isinstance(contract_end, datetime) else contract_end
 
         # 포인트는 계약 시작일 기준 6개월 주기마다 초기화 — 총/사용/잔여는 현재 주기 안에서만 계산
-        cycle = get_point_cycle(current_project)
+        cycle = project_point_cycle(db, current_project)
         cycle_start, cycle_end = cycle["query_start"], cycle["query_end"]
         total_points = cycle["total_points"]
 

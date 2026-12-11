@@ -7,7 +7,11 @@ from app.models.customer_invite import CustomerInvite
 from app.models.fde import FdeEngagement, FdeEngagementAddon, ServicePlan
 from app.models.jobs import JobClaim, JobRun, NotificationEvent
 from app.models.f2b import F2bAiReview, F2bBan, F2bBanEvidence
+from app.models.provision import ProvisionEvent, ProvisionNonce, ProvisionRun
+from app.models.service_link import ServiceLink
+from app.models.onboarding import Onboarding, OnboardingStep
 from app.models.cash import CashBalanceSnapshot
+from app.models.estimate_item_free import EstimateItemFree
 from app.models.desktop_notification import DesktopNotification
 from app.models.project_memo import ProjectMemo, ProjectMemoAttachment, ProjectMemoProject
 from app.models.reference import ReferenceSite, ReferenceSiteCategory, WebhookConfig, WebhookEventLog
@@ -41,6 +45,9 @@ from app.models.customer import (
 
 __all__ = [
     "F2bBan", "F2bBanEvidence", "F2bAiReview",
+    "ProvisionRun", "ProvisionEvent", "ProvisionNonce",
+    "ServiceLink",
+    "Onboarding", "OnboardingStep",
     "ProjectMemo", "ProjectMemoProject", "ProjectMemoAttachment",
     "CashBalanceSnapshot",
     "ReferenceSite", "ReferenceSiteCategory", "WebhookConfig", "WebhookEventLog",

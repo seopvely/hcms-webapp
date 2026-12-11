@@ -7,7 +7,6 @@ from app.api.endpoints.estimates import CUSTOMER_VISIBLE_ESTIMATE_STATUSES
 from app.core.deps import get_current_user
 from app.db.session import get_db
 from app.models.manager import Manager
-from app.utils.point_cycle import get_point_cycle
 from app.utils.maint_plans import hosting_label, plans_payload
 from app.utils.free_maint import (
     FREE_ENDING_SOON_DAYS,
@@ -33,7 +32,7 @@ from app.models.customer import (
     MaintRenewal,
     news_companies,
 )
-from app.services.points import cycle_used_points, subscription_cycle
+from app.services.points import cycle_used_points, project_point_cycle, subscription_cycle
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
@@ -188,7 +187,7 @@ def get_dashboard(
 
     if active_project:
         # 6개월 주기 초기화 — 현재 주기 기준 (point-usage 와 동일)
-        cycle = get_point_cycle(active_project)
+        cycle = project_point_cycle(db, active_project)
         total_points = cycle["total_points"]
         used_points = cycle_used_points(db, cycle, active_project.seq)
         remaining_points = total_points - used_points
@@ -267,7 +266,7 @@ def get_dashboard(
 
     MAINT_PLAN_LABELS = {"basic": "BASIC", "growth": "GROWTH", "business": "BUSINESS"}
 
-    PROJECT_TYPE_MAP = {'1': '웹사이트', '2': '모바일앱', '3': '웹앱', '4': '웹사이트+모바일앱', '5': '도메인', '6': '보안서버', '7': '쇼핑몰', '8': '운영', '9': '유지보수', '10': '서버관리', '11': '서버마이그레이션', '12': '호스팅', '13': '개발구독'}
+    PROJECT_TYPE_MAP = {'1': '웹사이트', '2': '모바일앱', '3': '웹앱', '4': '웹사이트+모바일앱', '5': '도메인', '6': '보안서버', '7': '쇼핑몰', '8': '운영', '9': '유지보수', '10': '서버관리', '11': '서버마이그레이션', '12': '호스팅', '13': '개발구독', '17': '이메일호스팅'}
 
     # project_status: '1'=진행중, '2'=완료, '3'=중지(계약철회 시 PACMS가 3으로 변경)
     # 진행률에는 진행중('1')만 노출한다. NULL은 NOT IN 특성상 기존과 동일하게 제외된다.

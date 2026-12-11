@@ -11,7 +11,8 @@ from app.models.jobs import NotificationEvent
 from app.services import inbox
 
 # 데스크탑 알림을 누르면 열 직원 화면 — route 를 넘기지 않으면 ref_table·ref_id 로 정한다
-_REF_ROUTES = {"Estimate": "/managed/estimates/{}", "estimate_contract": "/managed/contracts/{}"}
+_REF_ROUTES = {"Estimate": "/managed/estimates/{}", "estimate_contract": "/managed/contracts/{}",
+               "onboarding": "/managed/onboarding/{}"}
 
 
 def emit(db: Session, event_type: str, message: str, ref_table: str | None = None, ref_id: int | None = None,

@@ -32,6 +32,7 @@ from app.models.customer import (
     SalesLead,
 )
 from app.services import staff_auth
+from app.services.points import calculate_remaining_points, project_point_cycle
 from app.services.conversion import _BLOCKER_SQL
 from app.utils.free_maint import free_maint_state
 from app.utils.media import MEDIA_ROOT, file_download_response
@@ -166,7 +167,21 @@ def get_project(seq: int, db: Session = Depends(get_db)):
         "payments_total": sum(x.payment_amount or 0 for x in payments),
         "project_types": PROJECT_TYPES,
         "write_enabled": write_enabled("projects"),
+        # 유지보수(9) 프로젝트 화면의 포인트 충전용
+        "points_write_enabled": write_enabled("points"),
+        "point_cycle": _point_cycle(db, p) if str(p.project_type or "") == "9" and p.company_id else None,
     }
+
+
+def _point_cycle(db: Session, p: Project) -> dict | None:
+    """유지보수(9) 프로젝트 화면의 포인트 카드 — 현재 6개월 주기(수동 충전 포함)."""
+    c = project_point_cycle(db, p)
+    if not c:
+        return None
+    today = date.today()
+    active = bool(_d(p.contract_date) and _d(p.contract_termination_date) and _d(p.contract_date) <= today <= _d(p.contract_termination_date))
+    return {"start": _iso(c["start"]), "end": _iso(c["end"]), "base": c["base_points"], "charged": c["charged_points"],
+            "total": c["total_points"], "remaining": calculate_remaining_points(p, db, p.company_id), "active": active}
 
 
 class ProjectBody(BaseModel):

@@ -195,15 +195,28 @@ _BLOCKER_SQL = {
 }
 
 
+def _is_paid(db: Session, pay: Payment) -> bool:
+    if str(pay.payment_status) == "1":
+        return True
+    return db.query(PaymentHistory).filter(PaymentHistory.payment_id == pay.seq, PaymentHistory.payment_tf == "1").count() > 0
+
+
 def withdraw_context(db: Session, c: EstimateContract) -> dict | None:
     e = db.query(Estimate).filter(Estimate.seq == c.estimate_id).first() if c.estimate_id else None
-    if e is None or not e.converted_project_id:
+    return estimate_withdraw_context(db, e) if e else None
+
+
+def estimate_withdraw_context(db: Session, e: Estimate) -> dict | None:
+    if not e.converted_project_id:
         return None
     pid = e.converted_project_id
     pays = _conversion_payments(db, e, pid)
     pay_ids = [p.seq for p in pays]
+    paid_count = sum(1 for p in pays if _is_paid(db, p))
     points = _conversion_points(db, pid)
     blockers = {}
+    if paid_count:  # 결제완료 납부는 보존되므로 프로젝트를 지우면 FK 에 걸린다
+        blockers["결제완료 납부"] = paid_count
     for label, sql in _BLOCKER_SQL.items():
         n = db.execute(text(sql), {"p": pid}).scalar() or 0
         if n:
@@ -220,7 +233,7 @@ def withdraw_context(db: Session, c: EstimateContract) -> dict | None:
     project = db.query(Project).filter(Project.seq == pid).first()
     return {
         "project_id": pid, "project_title": project.title if project else None,
-        "payment_count": len(pays), "paid_payment_count": sum(1 for p in pays if str(p.payment_status) == "1"),
+        "payment_count": len(pays), "paid_payment_count": paid_count,
         "point_count": len(points), "point_total": sum(p.point or 0 for p in points),
         "blockers": blockers, "can_delete_project": not blockers,
     }
@@ -232,9 +245,28 @@ def withdraw(db: Session, staff: CustomAuthUser, c: EstimateContract, reason: st
         raise HTTPException(status_code=400, detail="연결된 견적서가 없는 계약서입니다.")
     if str(c.status) == "5":
         raise HTTPException(status_code=400, detail="이미 철회(취소) 처리된 계약서입니다.")
+    result = _withdraw(db, staff, e, f"계약 철회({c.contract_number})", reason, project_action)
+    c.status = "5"
+    c.updated_at = datetime.now()
+    return result
+
+
+def withdraw_estimate(db: Session, staff: CustomAuthUser, estimate_id: int, reason: str, project_action: str) -> dict:
+    """계약서 없이 전환된 견적의 철회. 살아 있는 계약서가 있으면 계약서 상태도 바꿔야 하므로 계약서 철회로 보낸다."""
+    e = db.query(Estimate).filter(Estimate.seq == estimate_id).with_for_update().first()
+    if e is None:
+        raise HTTPException(status_code=404, detail="견적서를 찾을 수 없습니다.")
+    live = db.query(EstimateContract).filter(EstimateContract.estimate_id == e.seq, EstimateContract.status != "5").first()
+    if live:
+        raise HTTPException(status_code=400, detail=f"연결된 계약서({live.contract_number})에서 철회해 주세요.")
+    # 사유 형식은 고객 화면 parse_withdraw_reason 이 ' - ' 로 나눈다. 괄호는 계약번호로 읽히므로 넣지 않는다.
+    return _withdraw(db, staff, e, "계약 철회", reason, project_action)
+
+
+def _withdraw(db: Session, staff: CustomAuthUser, e: Estimate, history_label: str, reason: str, project_action: str) -> dict:
     if not e.converted_project_id:
         raise HTTPException(status_code=400, detail="계약전환된 프로젝트가 없습니다.")
-    info = withdraw_context(db, c)
+    info = estimate_withdraw_context(db, e)
     if project_action == "delete" and not info["can_delete_project"]:
         text_ = ", ".join(f"{k} {v}건" for k, v in info["blockers"].items())
         raise HTTPException(status_code=400, detail=f"프로젝트에 연결된 업무 데이터가 있어 삭제할 수 없습니다({text_}). 중지 처리를 선택하세요.")
@@ -245,7 +277,7 @@ def withdraw(db: Session, staff: CustomAuthUser, c: EstimateContract, reason: st
     deleted_pay = deleted_hist = 0
     for pay in _conversion_payments(db, e, project.seq):
         hists = db.query(PaymentHistory).filter(PaymentHistory.payment_id == pay.seq).all()
-        if str(pay.payment_status) == "1" or any(str(h.payment_tf) == "1" for h in hists):
+        if _is_paid(db, pay):
             skipped.append(f"납부 #{pay.seq}(결제완료)")
             continue
         for h in hists:
@@ -299,7 +331,7 @@ def withdraw(db: Session, staff: CustomAuthUser, c: EstimateContract, reason: st
     e.estimate_status = restore
     e.updated_at = now
     db.add(EstimateStatusHistory(estimate_id=e.seq, previous_status="5", new_status=restore, changed_by_id=staff.id,
-                                 change_reason=f"계약 철회({c.contract_number})" + (f" - {reason}" if reason else ""), created_at=now))
+                                 change_reason=history_label + (f" - {reason}" if reason else ""), created_at=now))
     done.append("견적서 상태 원복")
 
     # 영업접수 수주 되돌리기(cms 에는 없던 규칙): 이 전환이 won 으로 바꿨을 때만 직전 상태로
@@ -311,11 +343,9 @@ def withdraw(db: Session, staff: CustomAuthUser, c: EstimateContract, reason: st
         if act:
             lead.status = act.old_status or "negotiation"
             db.add(SalesLeadActivity(sales_lead_id=lead.seq, activity_type="auto", old_status="won", new_status=lead.status,
-                                     content=f"계약 철회({c.contract_number})로 수주가 취소되었습니다.", created_by_id=staff.id, created_at=now))
+                                     content=f"{history_label}로 수주가 취소되었습니다.", created_by_id=staff.id, created_at=now))
             done.append("영업접수 수주 취소")
 
-    c.status = "5"
-    c.updated_at = now
     desc = f"계약 철회 - {ptitle}(#{pid})\n처리내역: " + ", ".join(done)
     if skipped:
         desc += "\n보존항목: " + ", ".join(skipped)

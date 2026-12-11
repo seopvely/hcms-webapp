@@ -297,6 +297,7 @@ def _items_table(pdf: _EstimatePDF, items: list):
 
     for idx, item in enumerate(items, 1):
         is_separate = bool(item.get("is_separate"))
+        is_free = bool(item.get("is_free"))  # 무상: 단가는 보이고 금액은 '무상'(합계 제외)
         cells = [
             str(idx),
             _safe(item.get("category"), "-"),
@@ -305,7 +306,7 @@ def _items_table(pdf: _EstimatePDF, items: list):
             _fmt_number(item.get("quantity")),
             _safe(item.get("unit")),
             "-" if is_separate else _fmt_won(item.get("unit_price")),
-            "별도" if is_separate else _fmt_won(item.get("amount")),
+            "무상" if is_free else "별도" if is_separate else _fmt_won(item.get("amount")),
         ]
 
         pdf._set_font("", E_ITEM_FONT)
@@ -379,17 +380,19 @@ def _total_table(pdf: _EstimatePDF, data: dict):
         pdf.set_y(y + row_h)
 
     separate_count = data.get("separate_item_count") or 0
+    free_count = data.get("free_item_count") or 0
+    excluded = ", ".join(f"'{k}' 항목 {n}건" for k, n in (("별도", separate_count), ("무상", free_count)) if n)
     has_discount = bool(data.get("discount_type"))
 
     # 합계 표는 중간에서 끊기지 않게 한 페이지에 모아 그린다.
     # 소계 + 부가세 (+ 할인, 할인 적용 소계) 행 + 총 견적 금액 행
     height = (E_LH + 2 * pad) * (4 if has_discount else 2) + (6 + 2 * pad)
-    height += 4.2 if separate_count else 0
+    height += 4.2 if excluded else 0
     height += 4.2 if (has_discount and data.get("discount_description")) else 0
     pdf._ensure(height)
 
     row("소계", _fmt_won(data.get("subtotal")),
-        sub=f"('별도' 항목 {separate_count}건 제외)" if separate_count else "")
+        sub=f"({excluded} 제외)" if excluded else "")
 
     if has_discount:
         label = "할인"
@@ -609,6 +612,7 @@ PROJECT_TYPE_NAMES = {
     "9": "유지보수",
     "10": "서버관리",
     "11": "서버마이그레이션",
+    "17": "이메일호스팅",
 }
 
 # 저작권 조항이 붙는 유형 (제작/개발 계약)
@@ -793,6 +797,7 @@ def _party_type_purpose(project_type: Optional[str]) -> str:
         "9": "웹사이트/시스템 유지보수 서비스를 제공하고",
         "10": "서버 관리 및 모니터링 서비스를 제공하고",
         "11": "서버 마이그레이션(이전) 서비스를 제공하고",
+        "17": "이메일 호스팅 서비스를 제공하고",
     }
     if project_type == "8":
         return ('본 계약은 "을"이 "갑"의 웹사이트/시스템 운영 대행 서비스를 제공하고, '
@@ -834,6 +839,12 @@ def _default_service_items(project_type: Optional[str]) -> list:
             "2. 백업 관리",
             "3. 보안 관리",
             "4. 장애 대응",
+        ]
+    if project_type == "17":
+        return [
+            "1. 이메일 호스팅 서비스 및 메일 계정 제공",
+            "2. 도메인 메일 연동 설정 지원",
+            "3. 서비스 장애 대응 및 기술 지원",
         ]
     return [
         "1. 계약에 명시된 서비스 제공",

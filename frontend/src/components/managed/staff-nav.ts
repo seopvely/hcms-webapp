@@ -35,6 +35,10 @@ export const STAFF_NAV: StaffNavGroup[] = [
       { label: "프로젝트관리", href: "/managed/projects" },
       { label: "계약 달력", href: "/managed/projects/calendar" },
       { label: "도메인", href: "/managed/domains" },
+      // 새 고객 사이트 서버 준비(맥미니 러너) — incident-hub JOB-2026-10-24-014
+      { label: "사이트 준비", href: "/managed/site-runs", adminOnly: true },
+      // 고객 온보딩 체크리스트(사이트당 14단계) — incident-hub JOB-2026-10-24-022
+      { label: "온보딩", href: "/managed/onboarding", adminOnly: true },
       { label: "프로젝트구축진행", href: "/managed/project-board" },
       { label: "프로젝트메모", href: "/managed/project-memos" },
       { label: "외주관리", href: "/managed/outsourcing" },

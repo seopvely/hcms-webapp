@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { ShieldAlert, ShieldCheck, UserCog } from "lucide-react";
+import { Plus, ShieldAlert, ShieldCheck, UserCog } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -22,7 +22,9 @@ import { fmtDateTime } from "@/components/managed/field";
 import { useNavigationStore } from "@/store/navigation-store";
 import {
   type StaffAccount,
+  type StaffAccountCreate,
   type StaffAccountUpdate,
+  useCreateStaffAccount,
   useResetStaffTotp,
   useSetStaffPassword,
   useStaffAccounts,
@@ -53,6 +55,7 @@ export default function ManagedStaffPage() {
   const { data: me } = useStaffMe();
   const { data, isLoading } = useStaffAccounts(!!me?.is_admin);
   const [editing, setEditing] = useState<StaffAccount | null>(null);
+  const [creating, setCreating] = useState(false);
 
   useEffect(() => {
     setPageTitle("직원 계정");
@@ -70,6 +73,11 @@ export default function ManagedStaffPage() {
 
   return (
     <PageTransition>
+      <div className="mb-3 flex justify-end">
+        <Button size="sm" className="rounded-xl" onClick={() => setCreating(true)} disabled={!me?.is_admin}>
+          <Plus className="mr-1 h-4 w-4" /> 직원 추가
+        </Button>
+      </div>
       {isLoading || !data ? (
         <TableSkeleton />
       ) : (
@@ -118,7 +126,119 @@ export default function ManagedStaffPage() {
       {editing && (
         <StaffEditDialog key={editing.id} staff={editing} isSelf={editing.id === me?.id} onClose={() => setEditing(null)} />
       )}
+      {creating && <StaffCreateDialog onClose={() => setCreating(false)} />}
     </PageTransition>
+  );
+}
+
+function StaffCreateDialog({ onClose }: { onClose: () => void }) {
+  const { toast } = useToast();
+  const create = useCreateStaffAccount();
+  const [form, setForm] = useState<StaffAccountCreate>({
+    username: "",
+    email: "",
+    password: "",
+    name: "",
+    phone_number: "",
+    department: "",
+    position: "",
+    previlege: "2",
+    is_active: true,
+    two_factor_enabled: true,
+  });
+  const [confirm, setConfirm] = useState("");
+  const set = (key: keyof StaffAccountCreate, value: string | boolean) => setForm((f) => ({ ...f, [key]: value }));
+
+  const submit = async () => {
+    if (!form.username.trim() || !form.email.trim() || !form.password) {
+      toast("warning", "아이디·이메일·비밀번호는 필수입니다.");
+      return;
+    }
+    if (form.password !== confirm) {
+      toast("warning", "비밀번호 확인이 일치하지 않습니다.");
+      return;
+    }
+    try {
+      await create.mutateAsync(form);
+      toast("success", "직원을 추가했습니다.");
+      onClose();
+    } catch (err) {
+      toast("error", errorDetail(err, "추가에 실패했습니다."));
+    }
+  };
+
+  const text = (key: keyof StaffAccountCreate, label: string, type = "text") => (
+    <label className="space-y-1 text-sm">
+      <span className="text-muted-foreground">{label}</span>
+      <Input
+        type={type}
+        autoComplete={type === "password" ? "new-password" : "off"}
+        value={(form[key] as string | null) ?? ""}
+        onChange={(e) => set(key, e.target.value)}
+        className="rounded-xl"
+      />
+    </label>
+  );
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto rounded-2xl sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>직원 추가</DialogTitle>
+        </DialogHeader>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          {text("username", "아이디 *")}
+          {text("email", "이메일(로그인 아이디) *")}
+          {text("password", "비밀번호 * (10자+, 영문·숫자·특수문자)", "password")}
+          <label className="space-y-1 text-sm">
+            <span className="text-muted-foreground">비밀번호 확인 *</span>
+            <Input
+              type="password"
+              autoComplete="new-password"
+              value={confirm}
+              onChange={(e) => setConfirm(e.target.value)}
+              className="rounded-xl"
+            />
+          </label>
+          {text("name", "이름")}
+          {text("phone_number", "연락처")}
+          {text("department", "부서")}
+          {text("position", "직급")}
+          <label className="space-y-1 text-sm">
+            <span className="text-muted-foreground">등급</span>
+            <select
+              value={form.previlege ?? "2"}
+              onChange={(e) => set("previlege", e.target.value)}
+              className="h-9 w-full rounded-xl border bg-background px-3"
+            >
+              <option value="1">관리자</option>
+              <option value="2">사용자</option>
+            </select>
+          </label>
+        </div>
+
+        <div className="space-y-2 text-sm">
+          <label className="flex items-center gap-2">
+            <Checkbox checked={!!form.is_active} onCheckedChange={(v) => set("is_active", v === true)} />
+            로그인 허용
+          </label>
+          <label className="flex items-center gap-2">
+            <Checkbox checked={!!form.two_factor_enabled} onCheckedChange={(v) => set("two_factor_enabled", v === true)} />
+            2단계 인증 사용 (첫 로그인 때 인증앱 등록)
+          </label>
+        </div>
+
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose} className="rounded-xl">
+            취소
+          </Button>
+          <Button onClick={submit} disabled={create.isPending} className="rounded-xl">
+            추가
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

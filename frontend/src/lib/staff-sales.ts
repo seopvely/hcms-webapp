@@ -30,6 +30,7 @@ export interface EstimateItemRow {
   unit: string;
   unit_price: number;
   is_separate: boolean;
+  is_free: boolean;
   remarks: string | null;
   total: number;
 }
@@ -148,10 +149,10 @@ export async function fetchContractCompanyPrefill(companyId: number) {
   return (await staffApi.get("/managed/contracts/prefill", { params: { company_id: companyId } })).data as Dict;
 }
 
-export function useWithdrawInfo(id: number, enabled: boolean) {
+export function useWithdrawInfo(id: number, enabled: boolean, target: "contracts" | "estimates" = "contracts") {
   return useQuery({
-    queryKey: ["staff", "contracts", "withdraw-info", id],
-    queryFn: async () => (await staffApi.get(`/managed/contracts/${id}/withdraw-info`)).data as {
+    queryKey: ["staff", target, "withdraw-info", id],
+    queryFn: async () => (await staffApi.get(`/managed/${target}/${id}/withdraw-info`)).data as {
       project_id: number | null; project_title?: string; payment_count?: number; paid_payment_count?: number;
       point_count?: number; point_total?: number; blockers?: Record<string, number>; can_delete_project?: boolean;
     },

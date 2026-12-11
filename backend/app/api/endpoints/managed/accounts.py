@@ -27,6 +27,21 @@ LOGIN_ID_RE = re.compile(r"^[A-Za-z0-9._-]{3,50}$")
 
 COMPANY_FIELDS = ("name", "ceoname", "business_number", "phone_number", "ceo_phone_number", "fax_number",
                   "ceo_email", "tax_email", "address", "address_de", "post_number")
+# company 컬럼 길이(Django 소유 테이블) — 프론트 edit-dialog.tsx COMPANY_MAX_LENGTHS 와 같게 유지
+COMPANY_LIMITS = {
+    "name": ("업체명", 100), "ceoname": ("대표자", 100), "business_number": ("사업자번호", 100),
+    "phone_number": ("전화", 13), "ceo_phone_number": ("대표 연락처", 13), "fax_number": ("팩스", 13),
+    "ceo_email": ("대표 이메일", 254), "tax_email": ("세금계산서 이메일", 254),
+    "address": ("주소", 100), "address_de": ("상세주소", 100), "post_number": ("우편번호", 10),
+}
+
+
+def _check_company_lengths(data: dict) -> None:
+    for key, value in data.items():
+        label, limit = COMPANY_LIMITS[key]
+        length = len((value or "").strip())
+        if length > limit:
+            raise HTTPException(status_code=400, detail=f"{label}은(는) {limit}자 이내로 입력하세요(현재 {length}자).")
 
 
 def _manager(m: Manager) -> dict:
@@ -102,6 +117,7 @@ def create_company(body: CompanyUpdate, request: Request,
     data = {k: (v.strip() if isinstance(v, str) else v) for k, v in body.model_dump(exclude_unset=True).items()}
     if not data.get("name"):
         raise HTTPException(status_code=400, detail="업체명을 입력하세요.")
+    _check_company_lengths(data)
     dup = db.query(Company.seq).filter(Company.name == data["name"]).first()
     if dup:
         raise HTTPException(status_code=400, detail=f"같은 이름의 업체가 있습니다(#{dup[0]}).")
@@ -123,6 +139,7 @@ def update_company(company_id: int, body: CompanyUpdate, request: Request,
     data = body.model_dump(exclude_unset=True)
     if "name" in data and not (data["name"] or "").strip():
         raise HTTPException(status_code=400, detail="업체명을 입력하세요.")
+    _check_company_lengths(data)
     if "ceo_email" in data and data["ceo_email"] is None:
         data["ceo_email"] = ""  # DB NOT NULL
     for key, value in data.items():

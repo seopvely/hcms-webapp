@@ -95,7 +95,8 @@ export default function EditProjectBoardPage() {
     }
   }, [data, initialized]);
 
-  const projects = projectsData?.projects ?? [];
+  // 중지된 프로젝트로는 옮길 수 없다 (현재 글이 속한 프로젝트는 그대로 표시)
+  const projects = (projectsData?.projects ?? []).filter((p) => !p.stopped || p.id === data?.project_id);
   const categories = categoriesData?.categories ?? [];
 
   const handleFileSelect = (selectedFiles: FileList | null) => {

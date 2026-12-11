@@ -39,7 +39,7 @@ WRITE = require_write("billing")
 
 PROJECT_TYPES = {"1": "웹사이트", "2": "모바일앱", "3": "웹앱", "4": "웹사이트+모바일앱", "5": "도메인", "6": "보안서버", "7": "쇼핑몰",
                  "8": "운영", "9": "유지보수", "10": "서버관리", "11": "서버마이그레이션", "12": "호스팅", "13": "개발구독",
-                 "14": "AI개발팀구축", "15": "유지보수구독", "16": "FDE"}
+                 "14": "AI개발팀구축", "15": "유지보수구독", "16": "FDE", "17": "이메일호스팅"}
 PAYMENT_METHODS = {"1": "카드", "2": "계좌이체", "3": "휴대폰"}
 PAYMENT_STATUS = {"1": "결제완료", "2": "결제실패", "3": "결제대기"}
 ALARM_TYPES = {"purchase": "매입", "sales": "매출", "outsourcing": "외주비"}
@@ -188,7 +188,8 @@ def get_payment(seq: int, db: Session = Depends(get_db)):
 
 class ExtraItem(BaseModel):
     name: str
-    amount: int | str | None = 0
+    amount: int | str | None = 0  # 공급가(부가세 제외)
+    vat: int | str | None = 0
     month: str | None = None
 
 
@@ -224,7 +225,11 @@ def _apply_payment(p: Payment, body: PaymentBody) -> None:
         if not name:
             continue
         month = (it.month or "").strip()
-        items.append({"name": name, "amount": _to_int(it.amount), "month": month if re.fullmatch(r"\d{4}-\d{2}", month) else ""})
+        vat = _to_int(it.vat)
+        item = {"name": name, "amount": _to_int(it.amount) + vat, "month": month if re.fullmatch(r"\d{4}-\d{2}", month) else ""}
+        if vat:
+            item["vat"] = vat  # 저장되는 amount 는 부가세 포함 합계(cms 합산과 같게)
+        items.append(item)
     raw_base = str(body.base_amount if body.base_amount is not None else "").strip()
     p.payment_amount = None if raw_base == "" and not items else _to_int(raw_base) + sum(i["amount"] for i in items)
     p.extra_items = json.dumps(items, ensure_ascii=False)

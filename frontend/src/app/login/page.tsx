@@ -3,10 +3,10 @@
 import { useState, useEffect, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Building2, User, Lock, Eye, EyeOff, Loader2, Smartphone } from "lucide-react";
+import { Building2, User, Lock, Eye, EyeOff, Loader2, Smartphone, ShieldCheck } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -34,6 +34,10 @@ function LoginContent() {
   const [platform, setPlatform] = useState<"ios" | "android" | "desktop">("desktop");
   // 이미 로그인된 상태인지 확인하는 동안은 폼 대신 스피너를 보여준다
   const [checkingSession, setCheckingSession] = useState(true);
+  // 직원(이메일 아이디)은 기본으로 비밀번호 없이 인증앱 코드만 입력한다. 인증앱 미등록이면 비밀번호로 전환.
+  const [staffPasswordLogin, setStaffPasswordLogin] = useState(false);
+  const [otpCode, setOtpCode] = useState("");
+  const [otpSubmitting, setOtpSubmitting] = useState(false);
 
   // 이미 로그인한 채로 /login 에 오면 직원은 /managed, 고객은 /dashboard 로 보낸다.
   // 직원 세션은 httpOnly 쿠키라 서버에 물어본다(staffApi 는 401 이면 /login 으로 보내므로 쓰지 않는다).
@@ -71,10 +75,31 @@ function LoginContent() {
   const {
     register,
     handleSubmit,
+    control,
+    trigger,
+    getValues,
     formState: { errors, isSubmitting },
   } = useForm<LoginForm>({
     resolver: zodResolver(loginSchema),
   });
+  const isStaffId = (useWatch({ control, name: "login_id" }) ?? "").includes("@");
+  const otpMode = isStaffId && !staffPasswordLogin;
+
+  const onOtpSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!(await trigger("login_id"))) return;
+    try {
+      setError("");
+      setOtpSubmitting(true);
+      await api.post("/auth/staff/otp-login", { login_id: getValues("login_id"), code: otpCode }, { withCredentials: true });
+      router.push(safeStaffNext(searchParams.get("next")));
+    } catch (err: unknown) {
+      const error = err as { response?: { data?: { detail?: string } } };
+      setError(error.response?.data?.detail || "로그인에 실패했습니다. 다시 시도해주세요.");
+      setOtpCode("");
+      setOtpSubmitting(false);
+    }
+  };
 
   const onSubmit = async (data: LoginForm) => {
     try {
@@ -144,7 +169,7 @@ function LoginContent() {
         </div>
 
         <CardContent className="p-6">
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+          <form onSubmit={otpMode ? onOtpSubmit : handleSubmit(onSubmit)} className="space-y-4">
             {error && (
               <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-600 animate-in fade-in duration-200">
                 {error}
@@ -170,47 +195,84 @@ function LoginContent() {
               )}
             </div>
 
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-foreground">
-                비밀번호
-              </label>
-              <div className="relative">
-                <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                <Input
-                  {...register("password")}
-                  type={showPassword ? "text" : "password"}
-                  placeholder="비밀번호를 입력하세요"
-                  className="pl-10 pr-10 h-12 rounded-xl"
-                />
+            {otpMode ? (
+              <div className="space-y-2">
+                <label className="text-sm font-medium text-foreground">
+                  인증 코드
+                </label>
+                <div className="relative">
+                  <ShieldCheck className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    placeholder="인증앱의 6자리 코드"
+                    className="pl-10 h-12 rounded-xl font-mono tracking-widest"
+                  />
+                </div>
                 <button
                   type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  onClick={() => setStaffPasswordLogin(true)}
+                  className="text-xs text-muted-foreground hover:text-foreground hover:underline"
                 >
-                  {showPassword ? (
-                    <EyeOff className="h-4 w-4" />
-                  ) : (
-                    <Eye className="h-4 w-4" />
-                  )}
+                  인증앱을 아직 등록하지 않았다면 비밀번호로 로그인
                 </button>
               </div>
-              {errors.password && (
-                <p className="text-xs text-red-500">
-                  {errors.password.message}
-                </p>
-              )}
-            </div>
+            ) : (
+              <>
+              <div className="space-y-2">
+                <label className="text-sm font-medium text-foreground">
+                  비밀번호
+                </label>
+                <div className="relative">
+                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    {...register("password")}
+                    type={showPassword ? "text" : "password"}
+                    placeholder="비밀번호를 입력하세요"
+                    className="pl-10 pr-10 h-12 rounded-xl"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  >
+                    {showPassword ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
+                {errors.password && (
+                  <p className="text-xs text-red-500">
+                    {errors.password.message}
+                  </p>
+                )}
+              </div>
+                {staffPasswordLogin && isStaffId && (
+                  <button
+                    type="button"
+                    onClick={() => setStaffPasswordLogin(false)}
+                    className="text-xs text-muted-foreground hover:text-foreground hover:underline"
+                  >
+                    인증 코드로 로그인
+                  </button>
+                )}
+              </>
+            )}
 
             <Button
               type="submit"
-              disabled={isSubmitting}
+              disabled={otpMode ? otpSubmitting || otpCode.length !== 6 : isSubmitting}
               className={cn(
                 "w-full h-12 rounded-xl text-base font-semibold",
                 "bg-gradient-to-r from-[#667eea] to-[#764ba2] hover:from-[#5a6fd6] hover:to-[#6a4192]",
                 "shadow-lg shadow-indigo-500/25 transition-all hover:shadow-xl hover:shadow-indigo-500/30"
               )}
             >
-              {isSubmitting ? (
+              {isSubmitting || otpSubmitting ? (
                 <Loader2 className="h-5 w-5 animate-spin" />
               ) : (
                 "로그인"

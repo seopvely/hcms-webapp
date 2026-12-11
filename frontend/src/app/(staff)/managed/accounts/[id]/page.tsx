@@ -9,7 +9,7 @@ import { DetailSkeleton } from "@/components/common/loading-skeleton";
 import { useToast } from "@/components/common/app-toast";
 import { PageTransition } from "@/components/layout/page-transition";
 import { apiErrorDetail, fmtDateTime } from "@/components/managed/field";
-import { COMPANY_FIELDS, EditDialog } from "@/components/managed/edit-dialog";
+import { COMPANY_FIELDS, COMPANY_MAX_LENGTHS, EditDialog } from "@/components/managed/edit-dialog";
 import { PermitBadge } from "@/components/managed/permit-badge";
 import { ReadOnlyNotice } from "@/components/managed/read-only-notice";
 import { CMS_BASE } from "@/components/managed/staff-nav";
@@ -150,6 +150,7 @@ export default function StaffAccountDetailPage() {
         <EditDialog
           title="업체 정보 수정"
           fields={COMPANY_FIELDS}
+          maxLengths={COMPANY_MAX_LENGTHS}
           initial={Object.fromEntries(COMPANY_FIELDS.map(([k]) => [k, (data[k] as string) ?? ""]))}
           onClose={() => setCompanyEdit(false)}
           onSave={(values) => mutate.mutateAsync({ method: "patch", url: `/${seq}`, body: values })}

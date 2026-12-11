@@ -2,6 +2,7 @@
 
 수정 가능 필드는 화이트리스트로 제한한다(is_superuser·group 등은 바꾸지 않는다).
 삭제는 없다(비활성화만) — 장부·댓글 등 직원 FK 가 CASCADE 로 지워지지 않게.
+추가는 cms /managed/agent/register 와 같은 모양(group='agent', is_superuser=0)으로 만든다.
 """
 import re
 from datetime import datetime
@@ -54,6 +55,81 @@ def list_staff(db: Session = Depends(get_db)):
     return {"items": [_serialize(u) for u in users], "total": len(users)}
 
 
+def _normalize_email(db: Session, raw: str | None, exclude_id: int | None = None) -> str:
+    email = (raw or "").strip().lower()
+    if "@" not in email:
+        raise HTTPException(status_code=400, detail="이메일 형식이 올바르지 않습니다.")
+    q = db.query(CustomAuthUser).filter(func.lower(CustomAuthUser.email) == email)
+    if exclude_id is not None:
+        q = q.filter(CustomAuthUser.id != exclude_id)
+    if q.first():
+        raise HTTPException(status_code=400, detail="이미 사용 중인 이메일입니다.")
+    return email
+
+
+def _clean(v: str | None) -> str | None:
+    return (v or "").strip() or None
+
+
+class StaffCreate(BaseModel):
+    username: str
+    email: str
+    password: str
+    name: str | None = None
+    phone_number: str | None = None
+    department: str | None = None
+    position: str | None = None
+    previlege: str = "2"
+    is_active: bool = True
+    two_factor_enabled: bool = True
+
+
+@router.post("")
+def create_staff(
+    body: StaffCreate,
+    request: Request,
+    admin: CustomAuthUser = Depends(require_staff_admin),
+    db: Session = Depends(get_db),
+):
+    username = body.username.strip()
+    if not username:
+        raise HTTPException(status_code=400, detail="아이디를 입력하세요.")
+    if db.query(CustomAuthUser).filter(CustomAuthUser.username == username).first():
+        raise HTTPException(status_code=400, detail="이미 사용 중인 아이디입니다.")
+    email = _normalize_email(db, body.email)
+    if body.previlege not in ("1", "2"):
+        raise HTTPException(status_code=400, detail="등급은 1(관리자) 또는 2(사용자)입니다.")
+    if not PASSWORD_RE.match(body.password):
+        raise HTTPException(status_code=400, detail="비밀번호는 10자 이상이며 영문자·숫자·특수문자를 포함해야 합니다.")
+
+    now = datetime.now()
+    user = CustomAuthUser(
+        username=username,
+        first_name="",
+        email=email,
+        name=_clean(body.name),
+        phone_number=_clean(body.phone_number),
+        department=_clean(body.department),
+        position=_clean(body.position),
+        previlege=body.previlege,
+        group="agent",
+        is_superuser=0,
+        is_active=bool(body.is_active),
+        two_factor_enabled=body.two_factor_enabled,
+        # Django 기본(870000회)과 같은 강도 — cms 로그인에서도 그대로 검증된다
+        password=django_pbkdf2_sha256.using(rounds=870000).hash(body.password),
+        date_joined=now,
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(user)
+    db.flush()
+    staff_auth.audit(db, request, "staff_create", user_id=admin.id, target=f"staff:{user.id}")
+    db.commit()
+    db.refresh(user)
+    return _serialize(user)
+
+
 class StaffUpdate(BaseModel):
     name: str | None = None
     email: str | None = None
@@ -81,17 +157,7 @@ def update_staff(
     if "previlege" in changes and changes["previlege"] not in ("1", "2"):
         raise HTTPException(status_code=400, detail="등급은 1(관리자) 또는 2(사용자)입니다.")
     if "email" in changes:
-        email = (changes["email"] or "").strip().lower()
-        if "@" not in email:
-            raise HTTPException(status_code=400, detail="이메일 형식이 올바르지 않습니다.")
-        dup = (
-            db.query(CustomAuthUser)
-            .filter(func.lower(CustomAuthUser.email) == email, CustomAuthUser.id != user.id)
-            .first()
-        )
-        if dup:
-            raise HTTPException(status_code=400, detail="이미 사용 중인 이메일입니다.")
-        changes["email"] = email
+        changes["email"] = _normalize_email(db, changes["email"], exclude_id=user.id)
 
     for field, value in changes.items():
         if field == "is_active":

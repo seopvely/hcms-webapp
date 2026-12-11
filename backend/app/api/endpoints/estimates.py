@@ -7,6 +7,7 @@ from datetime import timedelta
 import requests
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
+from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 from pydantic import BaseModel
 from typing import Optional
@@ -24,7 +25,7 @@ from app.utils.pdf_generator import generate_estimate_pdf, generate_contract_pdf
 from app.services.notify import emit
 from app.services.email import notify_manager_estimate_action
 from app.services.contracts import build_pdf_data as build_contract_pdf_data
-from app.services.estimate_calc import amounts as estimate_amounts
+from app.services.estimate_calc import amounts as estimate_amounts, free_item_ids
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +92,15 @@ def get_withdraw_histories(db: Session, estimate_ids):
 		.order_by(EstimateStatusHistory.created_at.asc(), EstimateStatusHistory.seq.asc())
 		.all()
 	)
+	# 철회 뒤 상태가 또 바뀌었으면(재발송·재승인) 다시 진행 중인 견적이다.
+	latest_seq = dict(
+		db.query(EstimateStatusHistory.estimate_id, func.max(EstimateStatusHistory.seq))
+		.filter(EstimateStatusHistory.estimate_id.in_(estimate_ids))
+		.group_by(EstimateStatusHistory.estimate_id)
+		.all()
+	)
+	for row in rows:
+		row.superseded = row.seq != latest_seq.get(row.estimate_id)
 	# 오름차순 순회이므로 같은 견적서는 마지막(최신) 이력이 남는다.
 	return {row.estimate_id: row for row in rows}
 
@@ -131,7 +141,7 @@ def build_withdraw_info(estimate, history, contract):
 		return None
 
 	contract_cancelled = bool(contract) and str(contract.status) == CONTRACT_WITHDRAWN_STATUS
-	if not history and not contract_cancelled:
+	if not contract_cancelled and (not history or history.superseded):
 		return None
 
 	reason = parse_withdraw_reason(history.change_reason) if history else ""
@@ -445,9 +455,10 @@ def get_estimate_detail(
 
 	# Build items list
 	estimate_items = []
+	free = free_item_ids(db, item.items)
 	for ei in item.items:
 		is_separate = bool(ei.is_separate)
-		# 금액 별도 항목은 합계에서 제외되므로 금액 0
+		# 금액 별도·무상 항목은 합계에서 제외되므로 금액 0
 		line_total = 0 if is_separate else (ei.quantity or 0) * (ei.unit_price or 0)
 		estimate_items.append(
 			{
@@ -456,11 +467,13 @@ def get_estimate_detail(
 				"unit": ei.unit or "",
 				"unit_price": ei.unit_price or 0,
 				"amount": line_total,
-				"is_separate": is_separate,
+				"is_separate": is_separate and ei.seq not in free,
+				"is_free": ei.seq in free,
 			}
 		)
 
-	separate_item_count = sum(1 for ei in item.items if ei.is_separate)
+	separate_item_count = sum(1 for r in estimate_items if r["is_separate"])
+	free_item_count = len(free)
 
 	# 금액은 직원 화면·PDF 와 같은 계산(PACMS Estimate.get_*: 별도 항목 0, 세율 NULL 이면 0)
 	amt = estimate_amounts(item)
@@ -478,6 +491,7 @@ def get_estimate_detail(
 		"items": estimate_items,
 		"subtotal": supply_amount,
 		"separate_item_count": separate_item_count,
+		"free_item_count": free_item_count,
 		"discount": discount,
 		"discount_description": item.discount_description or "",
 		"tax": tax_amount,
@@ -503,6 +517,7 @@ def build_estimate_pdf_data(db: Session, item: Estimate) -> dict:
 
 	# Build items list — PACMS EstimateItem.get_total() 과 동일 (별도 항목은 0)
 	estimate_items = []
+	free = free_item_ids(db, item.items)
 	for ei in sorted(item.items, key=lambda x: (x.item_order or 0, x.seq)):
 		is_separate = bool(ei.is_separate)
 		line_total = 0 if is_separate else (ei.quantity or 0) * (ei.unit_price or 0)
@@ -515,11 +530,12 @@ def build_estimate_pdf_data(db: Session, item: Estimate) -> dict:
 				"unit": ei.unit or "",
 				"unit_price": ei.unit_price or 0,
 				"amount": line_total,
-				"is_separate": is_separate,
+				"is_separate": is_separate and ei.seq not in free,
+				"is_free": ei.seq in free,
 			}
 		)
 
-	separate_item_count = sum(1 for ei in item.items if ei.is_separate)
+	separate_item_count = sum(1 for r in estimate_items if r["is_separate"])
 
 	# 금액 계산은 PACMS Estimate 모델의 get_* 메서드와 동일하게 맞춘다.
 	subtotal = sum(row["amount"] for row in estimate_items)          # get_subtotal
@@ -569,6 +585,7 @@ def build_estimate_pdf_data(db: Session, item: Estimate) -> dict:
 		"items": estimate_items,
 		"subtotal": subtotal,
 		"separate_item_count": separate_item_count,
+		"free_item_count": len(free),
 		"discount_type": item.discount_type,
 		"discount_rate": item.discount_rate,
 		"discount_amount": discount,

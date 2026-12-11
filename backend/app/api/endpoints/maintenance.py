@@ -13,7 +13,7 @@ from sqlalchemy import func, or_
 
 from app.core.deps import get_current_user
 from app.utils.point_cycle import get_point_cycle
-from app.utils.free_maint import free_maint_state
+from app.utils.free_maint import free_maint_state, is_stopped
 from app.services.email import notify_maintenance_created, notify_maintenance_comment_created
 from app.db.session import get_db
 from app.models.manager import Manager
@@ -131,6 +131,8 @@ def get_available_projects(
 
     result = []
     for project in projects:
+        if is_stopped(project):  # 중지된 프로젝트는 선택 목록에서 제외
+            continue
         info = get_request_permit(project, db, company_id)
         free_state = info["free_state"]
         result.append({
@@ -243,6 +245,9 @@ async def create_maintenance(
 
     if not project:
         raise HTTPException(status_code=404, detail="Project not found or not accessible")
+
+    if is_stopped(project):
+        raise HTTPException(status_code=400, detail="중지된 프로젝트는 유지보수 요청이 불가능합니다.")
 
     # Verify the admin has enabled maintenance requests for this project
     if not project.maintenance_request_enabled:

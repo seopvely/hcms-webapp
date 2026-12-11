@@ -61,6 +61,8 @@ function Editor({ id, data }: { id: string; data: Dict | null }) {
   const [files, setFiles] = useState<File[]>([]);
   const [image, setImage] = useState<File | null>(null);
   const [deleteIds, setDeleteIds] = useState<number[]>([]);
+  const [showAllNotified, setShowAllNotified] = useState(false);
+  const shownNotified = showAllNotified ? notifiedDates : notifiedDates.slice(-5);
   const set = (k: string, val: string) => setV((x) => ({ ...x, [k]: val }));
 
   const save = async () => {
@@ -139,7 +141,10 @@ function Editor({ id, data }: { id: string; data: Dict | null }) {
         </Field>
         <div className="space-y-2">
           <p className="text-sm font-semibold">이벤트 일시</p>
-          {notifiedDates.map((e) => <p key={e.id as number} className="text-xs text-muted-foreground">{fmtDateTime(e.event_date as string)} · 발송완료 {fmtDateTime(e.notified_at as string)}</p>)}
+          {notifiedDates.length > shownNotified.length && (
+            <button type="button" className="text-xs text-muted-foreground underline" onClick={() => setShowAllNotified(true)}>더보기 (이전 {notifiedDates.length - shownNotified.length}건)</button>
+          )}
+          {shownNotified.map((e) => <p key={e.id as number} className="text-xs text-muted-foreground">{fmtDateTime(e.event_date as string)} · 발송완료 {fmtDateTime(e.notified_at as string)}</p>)}
           {dates.map((d, i) => (
             <div key={i} className="flex gap-2">
               <Input className="max-w-xs rounded-xl" type="datetime-local" step={600} disabled={!canWrite} value={d} onChange={(e) => setDates(dates.map((x, j) => (j === i ? e.target.value : x)))} />

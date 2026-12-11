@@ -15,7 +15,7 @@ from app.core.deps import get_current_user
 from app.db.session import get_db
 from app.models.manager import Manager
 from app.models.company import Company
-from app.utils.free_maint import is_in_free_maint
+from app.utils.free_maint import is_in_free_maint, is_stopped
 from app.services.email import (
     notify_project_board_created,
     notify_project_board_reply_created,
@@ -97,14 +97,16 @@ def list_company_projects(
         if hasattr(term_date, "date"):
             term_date = term_date.date()
         free_maint = is_in_free_maint(p, today)
-        is_active = (
+        stopped = is_stopped(p)
+        is_active = not stopped and ((
             term_date is not None
             and term_date >= today
-        ) or free_maint  # 무상 유지보수 기간도 게시판 이용 가능
+        ) or free_maint)  # 무상 유지보수 기간도 게시판 이용 가능, 중지된 프로젝트는 등록 불가
         items.append({
             "id": p.seq,
             "title": p.title,
             "is_active": is_active,
+            "stopped": stopped,
             "free_maint": free_maint,
             "contract_date": p.contract_date.isoformat() if p.contract_date else None,
             "contract_termination_date": p.contract_termination_date.isoformat() if p.contract_termination_date else None,
@@ -433,6 +435,8 @@ async def create_project_board(
     )
     if not project:
         raise HTTPException(status_code=404, detail="프로젝트를 찾을 수 없습니다.")
+    if is_stopped(project):
+        raise HTTPException(status_code=400, detail="중지된 프로젝트에는 등록할 수 없습니다.")
 
     # 계약기간 검증
     today = date.today()
@@ -549,6 +553,8 @@ async def update_project_board(
     )
     if not project:
         raise HTTPException(status_code=404, detail="프로젝트를 찾을 수 없습니다.")
+    if project_id != board.project_id and is_stopped(project):
+        raise HTTPException(status_code=400, detail="중지된 프로젝트로 옮길 수 없습니다.")
 
     board.title = title
     board.content = sanitize_html(content)

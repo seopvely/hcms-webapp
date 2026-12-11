@@ -26,6 +26,7 @@ from app.api.endpoints.managed.lookup import router as lookup_router
 from app.api.endpoints.managed.maintenance import router as maintenance_router
 from app.api.endpoints.managed.me import router as me_router
 from app.api.endpoints.managed.news import router as news_router
+from app.api.endpoints.managed.onboarding import router as onboarding_router
 from app.api.endpoints.managed.outsourcing import router as outsourcing_router
 from app.api.endpoints.managed.points import router as points_router
 from app.api.endpoints.managed.project_board import router as project_board_router
@@ -33,6 +34,11 @@ from app.api.endpoints.managed.project_memos import router as project_memos_rout
 from app.api.endpoints.managed.projects import router as projects_router
 from app.api.endpoints.managed.reference_sites import router as reference_sites_router
 from app.api.endpoints.managed.settings import router as settings_router
+from app.api.endpoints.managed.site_runs import router as site_runs_router
+from app.api.endpoints.managed.site_run_wealthreach import router as site_run_wealthreach_router
+from app.api.endpoints.managed.site_run_createsite import router as site_run_createsite_router
+from app.api.endpoints.managed.site_run_crawling import router as site_run_crawling_router
+from app.api.endpoints.managed.site_run_remove import router as site_run_remove_router
 from app.api.endpoints.managed.sales import router as sales_router
 from app.api.endpoints.managed.sso import router as sso_router
 from app.api.endpoints.managed.staff_accounts import router as staff_accounts_router
@@ -78,3 +84,9 @@ router.include_router(ai_router)
 router.include_router(editor_images_router)
 router.include_router(jobs_router)
 router.include_router(f2b_router)
+router.include_router(site_runs_router)
+router.include_router(site_run_wealthreach_router)
+router.include_router(site_run_createsite_router)
+router.include_router(site_run_crawling_router)
+router.include_router(site_run_remove_router)
+router.include_router(onboarding_router)

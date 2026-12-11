@@ -39,7 +39,14 @@ HCMS_OWNED_TABLES = {
     "project_memo_project",
     "project_memo_attachment",
     "cash_balance_snapshot",
+    "estimate_item_free",
     "desktop_notification",
+    "provision_run",
+    "provision_event",
+    "provision_nonce",
+    "service_link",
+    "onboarding",
+    "onboarding_step",
 }
 
 

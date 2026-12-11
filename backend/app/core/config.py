@@ -70,6 +70,70 @@ class Settings(BaseSettings):
     # 견적·계약 AI 초안 — 서버 hcms 계정의 claude CLI(claude.ai 구독 로그인)로 실행. 끄려면 AI_ENABLED=false
     AI_ENABLED: bool = True
     AI_CLI_BIN: str = "/home/hcms/.local/bin/claude"
+    # 고객 온보딩 사이트 생성(맥미니 러너가 add.sh 하위 명령 실행). incident-hub JOB-2026-10-24-014, 설계서 §7
+    # 꺼져 있으면 직원 생성 API 409(code=disabled), 러너 API 503
+    ONBOARDING_ENABLED: bool = False
+    # 새 run 의 params.dry_run 으로 복사된다(러너가 모든 하위 명령에 --dry-run)
+    ONBOARDING_DRY_RUN: bool = True
+    # 러너 HMAC 키 파일(한 줄). 값은 .env 에 두지 않고 경로만 둔다
+    ONBOARDING_RUNNER_KEY_FILE: str = ""
+    # 러너 RSA 공개키(PEM) — 직원이 입력한 비밀번호를 받자마자 이 키로 암호화한다
+    ONBOARDING_RUNNER_PUBKEY_FILE: str = ""
+    # 러너 출발지(맥미니). X-Real-IP 는 TRUSTED_PROXIES(web1)에서 온 요청일 때만 믿는다
+    ONBOARDING_RUNNER_ALLOWED_IPS: str = "192.168.0.9"
+    # 운영 경로는 web1 → cms(192.168.0.21) uvicorn 직결(incident-hub inventory 기준 — 배포 전 web1 vhost 가
+    # X-Real-IP $remote_addr 로 덮어쓰는지, uvicorn --proxy-headers 가 없는지 확인)이라 web1 만.
+    # 127.0.0.1 을 넣으면 cms 의 다른 로컬 프로세스가 X-Real-IP 를 꾸며 출발지 검사를 지나간다
+    ONBOARDING_TRUSTED_PROXIES: str = "192.168.0.11"
+    # WealthReach 고객 개통(회사·트래커·초대·수신 확인). incident-hub JOB-2026-10-24-020,
+    # 계약 = /opt/incident-hub/docs/handoff/onboarding-wealthreach.md §0.3·§3.
+    # 꺼져 있으면 직원 동작 API 409(code=wealthreach_disabled), 상태 조회는 그대로 된다
+    WEALTHREACH_PROVISION_ENABLED: bool = False
+    # web2 uvicorn 직결(프록시 없음 — X-Forwarded-For 등을 붙이면 wealthreach 가 403 으로 거부한다)
+    WEALTHREACH_PROVISION_URL: str = "http://192.168.0.12:8190"
+    # HMAC 키 파일(한 줄). 호출할 때마다 읽고 값은 로그에 남기지 않는다. .env 에는 경로만 둔다
+    WEALTHREACH_PROVISION_SECRET_FILE: str = "/home/hcms/.secrets/wealthreach_provision_secret"
+    WEALTHREACH_PROVISION_KEY_ID: str = "hcms-v1"
+    # 요금제 '계약'인데 직원이 plan code 를 비우면 쓰는 값(비어 있으면 입력 필수)
+    WEALTHREACH_DEFAULT_PLAN_CODE: str = ""
+    # 초대 메일에 넣어도 되는 invite_url 호스트(쉼표 구분, https 만). 그 밖이면 메일을 보내지 않고 502
+    WEALTHREACH_INVITE_HOSTS: str = "wealthreach.hankyeul.com"
+    # createsite 고객 사이트 등록(사이트·SSH 키·고객 계정·초대·트래커 반영). incident-hub JOB-2026-10-24-031.
+    # 꺼져 있으면 직원 동작 API 409(code=createsite_disabled), 상태 조회는 그대로 된다. 온보딩 5·6·7단계는 예전처럼 표시
+    CREATESITE_PROVISION_ENABLED: bool = False
+    # web2 createsite uvicorn 8165 직결(프록시 없음 — X-Forwarded-For·X-Forwarded-Host 가 있으면 createsite 가 403)
+    CREATESITE_PROVISION_URL: str = "http://192.168.0.12:8165"
+    CREATESITE_PROVISION_KEY_ID: str = "createsite-v1"
+    # HMAC 키 파일(한 줄, 0600). 호출할 때마다 읽고 값은 로그에 남기지 않는다. .env 에는 경로만 둔다
+    CREATESITE_PROVISION_SECRET_FILE: str = "/home/hcms/.secrets/createsite_provision_secret"
+    # 내부(web2) 사이트 host key — createsite 사이트 등록 때 고정 지문으로 보낸다(web2 /etc/ssh 와 keyscan 일치 확인)
+    CREATESITE_INTERNAL_HOST_FINGERPRINT: str = "SHA256:B7MT5qEdBBJ7S+/PO1psXmSh4aPVEnHgw4S/48w1h+E"
+    CREATESITE_INTERNAL_HOST_KEY_TYPE: str = "ssh-ed25519"
+    # 비밀번호 설정 메일에 넣어도 되는 setup_url 호스트(쉼표 구분, https 만). 그 밖이면 메일을 보내지 않고 502
+    CREATESITE_INVITE_HOSTS: str = "createsite.hankyeul.com"
+    # 고객 개인 createsite 계정 발급(④ 고객 계정·⑤ 비밀번호 설정 메일). 2026-10-25 사용자 결정(JOB-2026-10-25-003):
+    # 발급하지 않고 한결랩 관리 계정(kks@hankyeul.com, createsite super — 모든 사이트가 보인다)이 관리한다 → 기본 꺼짐
+    CREATESITE_CUSTOMER_ACCOUNTS_ENABLED: bool = False
+    # TI(crawling.hankyeul.com) 고객사(테넌트)·사용자 개통 + 비밀번호 설정 메일. incident-hub JOB-2026-10-25-009,
+    # 계약 = TI todevelope.md §0-3·§6(T4). 꺼져 있으면 직원 동작 API 409(code=crawling_disabled), 온보딩 11단계는 준비 중
+    CRAWLING_PROVISION_ENABLED: bool = False
+    # web2 crawling 백엔드 uvicorn 8175 직결(프록시 없음 — TI 는 원본 peer 가 192.168.0.21 일 때만 받는다)
+    CRAWLING_PROVISION_URL: str = "http://192.168.0.12:8175"
+    CRAWLING_PROVISION_KEY_ID: str = "crawling-1"
+    # HMAC 키 파일(hex 64자 한 줄, 0600 — 앞뒤 공백은 떼고 읽는다). SSO 키(CRAWLING_SSO_SECRET_FILE)와 다른 파일. .env 에는 경로만
+    CRAWLING_PROVISION_SECRET_FILE: str = "/home/hcms/.secrets/crawling_provision_secret"
+    # 비밀번호 설정 메일에 넣어도 되는 password_setup_url 호스트(쉼표 구분, https 만). 그 밖이면 메일을 보내지 않고 502
+    CRAWLING_INVITE_HOSTS: str = "crawling.hankyeul.com"
+    # 온보딩 13단계 통합 안내 메일(hcms 고객 포털·WealthReach·TI 를 메일 1통으로). incident-hub JOB-2026-10-26-003.
+    # 꺼져 있으면 미리보기·발송 API 409, 화면은 버튼 비활성("준비 중"). 서비스별 개별 발송은 그대로 된다
+    ONBOARDING_WELCOME_MAIL_ENABLED: bool = False
+    # 사이트 제거(mode=remove run — 맥미니 러너가 addsite remove-* 하위 명령 실행). incident-hub JOB-2026-10-26-012,
+    # 설계 = docs/superpowers/specs/2026-10-26-hcms-site-removal.md. 꺼져 있으면 시작 API 409(code=site_remove_disabled),
+    # 화면은 [사이트 제거] 버튼 비활성("준비 중"). ONBOARDING_DRY_RUN 이 켜져 있으면 실제 제거도 확인(dry-run)으로만 돈다
+    SITE_REMOVE_ENABLED: bool = False
+    # 통합 메일에서 이미 가입·설정한 고객에게 보여 줄 로그인 주소(링크 대신)
+    WEALTHREACH_LOGIN_URL: str = "https://wealthreach.hankyeul.com/login"
+    CRAWLING_LOGIN_URL: str = "https://crawling.hankyeul.com/login"
 
     @property
     def managed_write_areas(self) -> set[str]:
@@ -78,6 +142,26 @@ class Settings(BaseSettings):
     @property
     def enabled_jobs(self) -> set[str]:
         return {a.strip() for a in self.ENABLED_JOBS.split(",") if a.strip()}
+
+    @property
+    def onboarding_allowed_ips(self) -> set[str]:
+        return {a.strip() for a in self.ONBOARDING_RUNNER_ALLOWED_IPS.split(",") if a.strip()}
+
+    @property
+    def onboarding_trusted_proxies(self) -> set[str]:
+        return {a.strip() for a in self.ONBOARDING_TRUSTED_PROXIES.split(",") if a.strip()}
+
+    @property
+    def wealthreach_invite_hosts(self) -> set[str]:
+        return {a.strip().lower() for a in self.WEALTHREACH_INVITE_HOSTS.split(",") if a.strip()}
+
+    @property
+    def createsite_invite_hosts(self) -> set[str]:
+        return {a.strip().lower() for a in self.CREATESITE_INVITE_HOSTS.split(",") if a.strip()}
+
+    @property
+    def crawling_invite_hosts(self) -> set[str]:
+        return {a.strip().lower() for a in self.CRAWLING_INVITE_HOSTS.split(",") if a.strip()}
 
     @property
     def cors_origins(self) -> list[str]:

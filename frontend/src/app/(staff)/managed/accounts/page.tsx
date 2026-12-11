@@ -15,7 +15,7 @@ import { ReadOnlyNotice } from "@/components/managed/read-only-notice";
 import { CMS_BASE } from "@/components/managed/staff-nav";
 import { useNavigationStore } from "@/store/navigation-store";
 import { type AccountCompany, useAccountMutation, useAccounts } from "@/lib/staff-content";
-import { COMPANY_FIELDS, EditDialog } from "@/components/managed/edit-dialog";
+import { COMPANY_FIELDS, COMPANY_MAX_LENGTHS, EditDialog } from "@/components/managed/edit-dialog";
 
 // 업체·고객 계정 (cms 고객리스트 + 업체관리 통합)
 export default function StaffAccountsPage() {
@@ -83,6 +83,7 @@ export default function StaffAccountsPage() {
         <EditDialog
           title="업체 등록"
           fields={COMPANY_FIELDS}
+          maxLengths={COMPANY_MAX_LENGTHS}
           initial={{}}
           note="고객 계정은 등록 후 업체 화면에서 추가하면 비밀번호 설정 메일이 발송됩니다."
           onClose={() => setCreating(false)}

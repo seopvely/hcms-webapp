@@ -58,12 +58,14 @@ export function useAiJob<T>() {
     }, 2000);
   };
 
-  const start = async (url: string, body: Record<string, unknown>, onDone?: (data: T) => void) => {
+  // body 가 FormData 면 multipart 로 보낸다(사진 판독)
+  const start = async (url: string, body: Record<string, unknown> | FormData, onDone?: (data: T) => void) => {
     if (timer.current) clearTimeout(timer.current);
     setError(null);
-    setJob({ status: "running", elapsed: 0, model: String(body.model ?? "") });
+    const form = body instanceof FormData;
+    setJob({ status: "running", elapsed: 0, model: form ? "" : String(body.model ?? "") });
     try {
-      const r = (await staffApi.post(`/managed${url}`, body)).data as { job_id: string; model: string };
+      const r = (await staffApi.post(`/managed${url}`, body, form ? { headers: { "Content-Type": "multipart/form-data" } } : undefined)).data as { job_id: string; model: string };
       setJob({ status: "running", elapsed: 0, model: r.model });
       poll(r.job_id, onDone);
     } catch (err) {

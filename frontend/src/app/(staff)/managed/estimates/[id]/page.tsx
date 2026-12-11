@@ -3,7 +3,7 @@ import { LoadFailed } from "@/components/managed/load-failed";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowDown, ArrowUp, FileDown, FileSignature, Pencil, Plus, Send, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, FileDown, FileSignature, Pencil, Plus, Send, Trash2, Undo2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -19,8 +19,10 @@ import { CATEGORIES, EstimateEditor, PresetSelect, UNITS } from "@/components/ma
 import { ReadOnlyNotice } from "@/components/managed/read-only-notice";
 import { SafeHtml } from "@/components/managed/safe-html";
 import { StepUpDialog } from "@/components/managed/step-up-dialog";
+import { WithdrawDialog } from "@/components/managed/withdraw-dialog";
 import { CMS_BASE } from "@/components/managed/staff-nav";
 import { PageActions } from "@/components/managed/page-actions";
+import { MoneyInput } from "@/components/managed/form-kit";
 import { useNavigationStore } from "@/store/navigation-store";
 import staffApi from "@/lib/staff-api";
 import { staffFileUrl } from "@/lib/staff-maintenance";
@@ -50,6 +52,9 @@ function EstimateView({ detail }: { detail: EstimateDetail }) {
   const [sendOpen, setSendOpen] = useState(false);
   const [convertOpen, setConvertOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [withdrawOpen, setWithdrawOpen] = useState(false);
+  // 살아 있는 계약서가 있으면 계약서 철회(서명이 가장 진행된 것), 없으면 견적 기준 철회
+  const liveContract = ["6", "4", "3", "2", "1"].map((st) => detail.contracts.find((c) => c.status === st)).find(Boolean);
   const canWrite = detail.write_enabled;
   const canConvert = !!me?.write_areas.includes("conversion");
   const editable = canWrite && detail.status !== "5";
@@ -85,6 +90,7 @@ function EstimateView({ detail }: { detail: EstimateDetail }) {
           {canWrite && ["1", "2", "4"].includes(detail.status) && <Button size="sm" className="rounded-xl" onClick={() => setSendOpen(true)}><Send className="mr-1 h-4 w-4" /> 고객 발송</Button>}
           {detail.status === "3" && <Button size="sm" variant="outline" className="rounded-xl" asChild><Link href={`/managed/contracts/new?estimate=${detail.seq}`}><FileSignature className="mr-1 h-4 w-4" /> 계약서 작성</Link></Button>}
           {canConvert && detail.status !== "5" && !detail.converted_project_id && <Button size="sm" variant="outline" className="rounded-xl" onClick={() => setConvertOpen(true)}>계약전환</Button>}
+          {canConvert && !!detail.converted_project_id && <Button size="sm" variant="outline" className="rounded-xl text-red-600" onClick={() => setWithdrawOpen(true)}><Undo2 className="mr-1 h-4 w-4" /> 계약 철회</Button>}
           {editable && <Button size="sm" variant="outline" className="rounded-xl text-red-600" onClick={() => setDeleteOpen(true)} aria-label="삭제"><Trash2 className="h-4 w-4" /></Button>}
         </PageActions>
         {!canWrite && <ReadOnlyNotice cmsUrl={`${CMS_BASE}/managed/estimate/${detail.seq}/`} />}
@@ -111,7 +117,7 @@ function EstimateView({ detail }: { detail: EstimateDetail }) {
                           <td className="py-2">{i.category}</td><td>{i.item_name}</td><td className="max-w-48 truncate text-xs text-muted-foreground" title={i.specification ?? undefined}>{i.specification}</td>
                           <td className="text-center">{i.quantity}</td><td className="text-center">{i.unit}</td>
                           <td className="text-right">{i.unit_price.toLocaleString()}</td>
-                          <td className="text-right">{i.is_separate ? <Badge variant="outline">별도</Badge> : i.total.toLocaleString()}</td>
+                          <td className="text-right">{i.is_free ? <Badge variant="outline" className="border-emerald-300 text-emerald-700">무상</Badge> : i.is_separate ? <Badge variant="outline">별도</Badge> : i.total.toLocaleString()}</td>
                           <td className="whitespace-nowrap text-right">
                             {editable && (<>
                               <button className="p-1" onClick={() => move(idx, -1)}><ArrowUp className="h-3 w-3" /></button>
@@ -131,6 +137,7 @@ function EstimateView({ detail }: { detail: EstimateDetail }) {
                   <div className="flex justify-between"><span>부가세</span><span>{a.tax.toLocaleString()}</span></div>
                   <div className="flex justify-between font-bold"><span>총액</span><span>{a.total.toLocaleString()}원</span></div>
                 </div>
+                {editable && a.subtotal > 0 && <ScalePanel detail={detail} />}
               </CardContent>
             </Card>
 
@@ -204,9 +211,66 @@ function EstimateView({ detail }: { detail: EstimateDetail }) {
       {itemEdit && <ItemDialog estimateId={detail.seq} item={itemEdit === "new" ? null : itemEdit} onClose={() => setItemEdit(null)} />}
       {sendOpen && <SendDialog detail={detail} onClose={() => setSendOpen(false)} />}
       {convertOpen && <ConvertDialog detail={detail} onClose={() => setConvertOpen(false)} />}
+      {withdrawOpen && <WithdrawDialog target={liveContract ? "contracts" : "estimates"} seq={liveContract ? liveContract.seq : detail.seq} onClose={() => setWithdrawOpen(false)} />}
       <StepUpDialog open={deleteOpen} onOpenChange={setDeleteOpen} title="견적서 삭제" description="항목·이력·수정요청이 함께 삭제됩니다." confirmText="삭제"
         onConfirm={async (password) => { if (await call(`/estimates/${detail.seq}/delete`, { password }, "삭제했습니다.")) router.replace("/managed/estimates"); }} />
     </PageTransition>
+  );
+}
+
+type ScalePreview = { ratio: number; new_subtotal: number; items: { seq: number; item_name: string; old: number; new: number }[] };
+
+/** 단가 일괄 조정: 목표 소계 비율로 단가를 조정하고 차액은 수량 1 최대 항목에 넣어 목표에 정확히 맞춘다(별도·무상 항목 제외). */
+function ScalePanel({ detail }: { detail: EstimateDetail }) {
+  const { toast } = useToast();
+  const mutate = useSalesMutation();
+  const [target, setTarget] = useState("");
+  const [preview, setPreview] = useState<ScalePreview | null>(null);
+  const current = detail.amounts.subtotal;
+  const url = `/estimates/${detail.seq}/items/scale`;
+  const run = async (apply: boolean) => {
+    try {
+      const res: ScalePreview = await mutate.mutateAsync({ url, body: { target_subtotal: Number(target), apply } });
+      if (apply) {
+        toast("success", `${res.items.length}개 항목의 단가를 조정했습니다.`);
+        setPreview(null);
+        setTarget("");
+      } else setPreview(res);
+    } catch (err) {
+      toast("error", apiErrorDetail(err, "조정에 실패했습니다."));
+    }
+  };
+  const diff = preview ? preview.new_subtotal - current : 0;
+  return (
+    <div className="space-y-2 rounded-xl border bg-muted/30 p-3 text-sm">
+      <p className="font-medium">단가 일괄 조정 <span className="text-xs font-normal text-muted-foreground">목표 소계 비율로 단가 조정, 끝전 차액은 가장 큰 항목에 반영(별도·무상 항목 제외)</span></p>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-muted-foreground">현재 소계 {current.toLocaleString()}원 →</span>
+        <div className="w-44"><MoneyInput value={target} placeholder="목표 소계" onChange={(d) => { setTarget(d); setPreview(null); }} /></div>
+        <Button size="sm" variant="outline" className="rounded-xl" disabled={!Number(target) || mutate.isPending} onClick={() => run(false)}>미리보기</Button>
+      </div>
+      {preview && (
+        <div className="space-y-2">
+          <div className="space-y-0.5">
+            {preview.items.map((i) => (
+              <div key={i.seq} className="flex justify-between gap-2">
+                <span className="truncate">{i.item_name}</span>
+                <span className="whitespace-nowrap"><span className="text-muted-foreground line-through">{i.old.toLocaleString()}</span> → <b>{i.new.toLocaleString()}</b></span>
+              </div>
+            ))}
+          </div>
+          <p>
+            조정 후 소계 <b>{preview.new_subtotal.toLocaleString()}원</b>{" "}
+            <span className={diff >= 0 ? "text-red-600" : "text-emerald-700"}>({diff >= 0 ? "+" : ""}{diff.toLocaleString()}원)</span>
+            {preview.new_subtotal !== Number(target) && <span className="text-xs text-muted-foreground"> · 차액을 넣을 수량 1 항목이 없어 목표와 차이가 있습니다</span>}
+          </p>
+          <div className="flex gap-2">
+            <Button size="sm" className="rounded-xl" disabled={mutate.isPending} onClick={() => window.confirm(`${preview.items.length}개 항목의 단가를 변경할까요?`) && run(true)}>저장</Button>
+            <Button size="sm" variant="outline" className="rounded-xl" onClick={() => setPreview(null)}>취소</Button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -218,8 +282,9 @@ function ItemDialog({ estimateId, item, onClose }: { estimateId: number; item: E
     quantity: String(item?.quantity ?? 1), unit: item?.unit ?? "식", unit_price: String(item?.unit_price ?? 0), remarks: item?.remarks ?? "",
   });
   const [separate, setSeparate] = useState(item?.is_separate ?? false);
+  const [free, setFree] = useState(item?.is_free ?? false);
   const save = async () => {
-    const body = { ...v, quantity: Number(v.quantity) || 0, unit_price: Number(v.unit_price.replace(/,/g, "")) || 0, is_separate: separate };
+    const body = { ...v, quantity: Number(v.quantity) || 0, unit_price: Number(v.unit_price.replace(/,/g, "")) || 0, is_separate: separate, is_free: free };
     try {
       if (item) await mutate.mutateAsync({ method: "patch", url: `/estimates/items/${item.seq}`, body });
       else await mutate.mutateAsync({ url: `/estimates/${estimateId}/items`, body });
@@ -242,7 +307,8 @@ function ItemDialog({ estimateId, item, onClose }: { estimateId: number; item: E
                 : <Input className="rounded-xl" value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })} />}
             </Field>
           ))}
-          <label className="flex items-center gap-2 text-sm"><Checkbox checked={separate} onCheckedChange={(c) => setSeparate(c === true)} /> 금액 별도(합계 제외)</label>
+          <label className="flex items-center gap-2 text-sm"><Checkbox checked={separate} onCheckedChange={(c) => { setSeparate(c === true); if (c === true) setFree(false); }} /> 금액 별도(합계 제외)</label>
+          <label className="flex items-center gap-2 text-sm"><Checkbox checked={free} onCheckedChange={(c) => { setFree(c === true); if (c === true) setSeparate(false); }} /> 무상(단가 표시, 합계 제외)</label>
         </div>
         <DialogFooter><Button className="rounded-xl" onClick={save} disabled={!v.item_name.trim() || mutate.isPending}>저장</Button></DialogFooter>
       </DialogContent>

@@ -26,6 +26,7 @@ class CustomAuthUser(Base):
 
     id = Column(Integer, primary_key=True)
     username = Column(String(150), nullable=True)
+    first_name = Column(String(150), nullable=False, default="")  # Django AbstractUser NOT NULL(미사용, '')
     name = Column(String(100), nullable=True)
     email = Column(String(254), nullable=True)
     group = Column(String(100), nullable=True)
@@ -38,6 +39,9 @@ class CustomAuthUser(Base):
     department = Column(String(100), nullable=True)
     position = Column(String(100), nullable=True)
     last_login = Column(DateTime, nullable=True)
+    date_joined = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, nullable=True)
+    updated_at = Column(DateTime, nullable=True)
     # TOTP 2단계 인증 — cms(member/twofactor.py)와 같은 컬럼·알고리즘을 공유한다
     two_factor_enabled = Column(Boolean, nullable=False, default=False)
     totp_secret = Column(String(64), nullable=True)

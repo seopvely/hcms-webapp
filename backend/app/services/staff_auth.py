@@ -92,6 +92,16 @@ def authenticate_staff(db: Session, email: str, password: str) -> CustomAuthUser
     return user
 
 
+def find_otp_staff(db: Session, email: str) -> CustomAuthUser | None:
+    """비밀번호 없는 OTP 로그인 대상: 인증앱 등록을 마친 활성 직원. 아니면 None."""
+    user = db.query(CustomAuthUser).filter(func.lower(CustomAuthUser.email) == email).first()
+    if user is None or not user.is_active or not (user.group == "agent" or user.is_superuser):
+        return None
+    if not (user.two_factor_enabled and user.totp_secret and user.totp_confirmed_at):
+        return None
+    return user
+
+
 # ── 세션 ────────────────────────────────────────────────────────────────
 
 def create_session(db: Session, request: Request, user_id: int, stage: str,

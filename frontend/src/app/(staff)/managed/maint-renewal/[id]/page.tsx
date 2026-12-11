@@ -21,6 +21,9 @@ import { useNavigationStore } from "@/store/navigation-store";
 import { useStaffGet, useStaffWrite } from "@/lib/staff-ops";
 
 type Dict = Record<string, unknown>;
+// 플랜 요금은 공급가(VAT 별도) — 화면에는 VAT 포함으로 보여준다(견적 생성 값은 그대로)
+const vat = (n: number) => Math.round(n * 1.1);
+
 type Plan = { label: string; points: number; hosting_price: number; maint_price: number; internal_price: number; external_price: number; services_internal: string[] };
 
 export default function MaintRenewalDetailPage() {
@@ -61,7 +64,7 @@ function Detail({ id, data }: { id: string; data: Dict }) {
   const body = { ...v, contract_months: Number(v.contract_months), external_hosting_end_date: v.external_hosting_end_date || null };
   const est = data.estimate as Dict | null;
   const p = plans[v.chosen_plan];
-  const monthly = p ? (v.hosting_type === "E" ? p.external_price : p.internal_price) : 0;
+  const monthly = p ? vat(v.hosting_type === "E" ? p.external_price : p.internal_price) : 0;
   return (
     <div className="space-y-4">
       {canWrite && (
@@ -100,8 +103,9 @@ function Detail({ id, data }: { id: string; data: Dict }) {
           <button key={code} disabled={!canWrite} onClick={() => setV({ ...v, chosen_plan: code })}
             className={`rounded-2xl border p-4 text-left text-sm ${v.chosen_plan === code ? "border-blue-500 bg-blue-50" : ""}`}>
             <p className="font-bold">{pl.label} · 월 {pl.points}P</p>
-            <p>한결랩 호스팅 {won(pl.internal_price)} <span className="text-xs text-muted-foreground">(호스팅 {pl.hosting_price.toLocaleString()} + 유지보수 {pl.maint_price.toLocaleString()})</span></p>
-            <p>외부 호스팅 {won(pl.external_price)}</p>
+            <p>한결랩 호스팅 {won(vat(pl.internal_price))} <span className="text-xs text-muted-foreground">(호스팅 {vat(pl.hosting_price).toLocaleString()} + 유지보수 {vat(pl.maint_price).toLocaleString()})</span></p>
+            <p>외부 호스팅 {won(vat(pl.external_price))}</p>
+            <p className="text-xs text-muted-foreground">VAT 포함</p>
             <p className="mt-1 text-xs text-muted-foreground">{pl.services_internal.join(", ")}</p>
           </button>
         ))}
@@ -125,7 +129,7 @@ function Detail({ id, data }: { id: string; data: Dict }) {
           </>
         ) : <p className="pt-6 text-xs text-muted-foreground">도메인 {(data.domain_label as string) || "미지정"}</p>}
         <Field label="메모" className="sm:col-span-2 lg:col-span-4"><Textarea className="rounded-xl" disabled={!canWrite} value={v.memo} onChange={(e) => setV({ ...v, memo: e.target.value })} /></Field>
-        <p className="text-sm sm:col-span-2">예상 월 {won(monthly)} × {v.contract_months}개월 = {won(monthly * Number(v.contract_months || 0))} (VAT 별도)</p>
+        <p className="text-sm sm:col-span-2">예상 월 {won(monthly)} × {v.contract_months}개월 = {won(monthly * Number(v.contract_months || 0))} (VAT 포함)</p>
         {canWrite && (
           <div className="flex flex-wrap justify-end gap-2 sm:col-span-2">
             <Button variant="outline" className="rounded-xl" onClick={() => act(() => write.mutateAsync({ url: `/maint-renewal/${id}/respond`, body }), "의향을 기록했습니다.")}>의향 기록</Button>
