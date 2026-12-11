@@ -1,4 +1,5 @@
 import axios from "axios";
+import { normalizeErrorDetail } from "@/lib/api-error";
 import { clearDocumentToken, clearImpersonation, documentTokenFor, getAccessToken, getImpersonationToken } from "@/lib/auth-token";
 
 const api = axios.create({
@@ -39,6 +40,7 @@ function refreshAccessToken(): Promise<string | null> {
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
+    normalizeErrorDetail(error);
     if (error.response?.status === 401 && typeof window !== "undefined") {
       const isLoginRequest = error.config?.url?.includes("/auth/");
       if (!isLoginRequest) {

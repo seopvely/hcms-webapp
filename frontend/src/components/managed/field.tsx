@@ -14,7 +14,8 @@ export function Field({ label, children, className }: { label: string; children:
 }
 
 export function apiErrorDetail(err: unknown, fallback: string): string {
-  return (err as { response?: { data?: { detail?: string } } }).response?.data?.detail || fallback;
+  const detail = (err as { response?: { data?: { detail?: unknown } } }).response?.data?.detail;
+  return typeof detail === "string" && detail ? detail : fallback;
 }
 
 export const fmtDate = (v: string | null | undefined) => (v ? v.slice(0, 10) : "-");

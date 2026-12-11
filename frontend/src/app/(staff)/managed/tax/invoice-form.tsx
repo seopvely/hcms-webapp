@@ -121,6 +121,14 @@ export function InvoiceForm({ kind, id, data }: { kind: Kind; id: string; data: 
   const nameKey = purchase ? "supplier_name" : "buyer_name";
   const noKey = purchase ? "supplier_no" : "buyer_no";
   const save = async () => {
+    // 빈 값은 전송에서 빠지므로(아래 fd) 필수 칸은 여기서 먼저 알려 준다
+    const required: [string, string][] = [["issue_date", "작성일자"], [nameKey, purchase ? "공급자 상호" : "공급받는자 상호"], ["item", "품목"],
+      ...(purchase ? [["expense_category", "비용분류"] as [string, string]] : [])];
+    const missing = required.filter(([k]) => !v[k].trim()).map(([, label]) => label);
+    if (missing.length) {
+      toast("warning", `필수 항목을 입력해주세요: ${missing.join(", ")}`);
+      return;
+    }
     const fd = new FormData();
     Object.entries(v).forEach(([k, val]) => { if (val !== "") fd.append(k, val); });
     if (source) fd.append("source_payment_history_id", source);

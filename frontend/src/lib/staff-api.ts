@@ -1,4 +1,5 @@
 import axios from "axios";
+import { normalizeErrorDetail } from "@/lib/api-error";
 
 // 직원 API 전용 인스턴스. 인증은 httpOnly 세션 쿠키(hcms_staff_session)로 하고,
 // 상태를 바꾸는 요청에는 hcms_staff_csrf 쿠키 값을 X-CSRF-Token 헤더로 보낸다.
@@ -28,6 +29,7 @@ staffApi.interceptors.request.use((config) => {
 staffApi.interceptors.response.use(
   (response) => response,
   (error) => {
+    normalizeErrorDetail(error);
     if (error.response?.status === 401 && typeof window !== "undefined") {
       const isAuthRequest = error.config?.url?.includes("/auth/");
       if (!isAuthRequest) {
